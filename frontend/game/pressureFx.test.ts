@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyPressureZone, computeDepthPressureState } from './pressureFx';
+import {
+  classifyPressureZone,
+  computeDepthPressureState,
+  computeImpactChromaticPulse,
+  HullStressShockwave,
+  MAX_HULL_SHOCKWAVES,
+  spawnHullStressShockwave,
+  stepHullStressShockwaves,
+} from './pressureFx';
 
 test('computeDepthPressureState yields 1.0 ATM and zero distortion at water surface', () => {
   const surface = computeDepthPressureState({
@@ -131,5 +139,119 @@ test('brine density increases pressure, reinforced hull plating dampens creak st
   assert.ok(
     visualOff.creakBaseGain > 0,
     'Disabling visual distortion must not disable depth audio filter math'
+  );
+});
+
+test('spawnHullStressShockwave and stepHullStressShockwaves expand, decay, prune, and enforce cap', () => {
+  const waves: HullStressShockwave[] = [];
+  const sw = spawnHullStressShockwave(waves, {
+    kind: 'hull_damage',
+    x: 400,
+    y: 350,
+    intensity: 1.0,
+  });
+
+  assert.equal(waves.length, 1);
+  assert.equal(sw.radius, sw.startRadius);
+
+  stepHullStressShockwaves(waves, 0.12);
+  assert.ok(sw.radius > sw.startRadius && sw.radius < sw.maxRadius);
+  assert.ok(sw.alpha > 0 && sw.alpha < 1);
+
+  for (let i = 0; i < 20; i++) {
+    stepHullStressShockwaves(waves, 0.05);
+  }
+  assert.equal(waves.length, 0, 'Expired hull shockwaves must be pruned');
+
+  for (let i = 0; i < MAX_HULL_SHOCKWAVES + 5; i++) {
+    spawnHullStressShockwave(waves, {
+      kind: 'pressure_impact',
+      x: 200 + i * 10,
+      y: 300,
+      intensity: 0.7,
+    });
+  }
+  assert.equal(waves.length, MAX_HULL_SHOCKWAVES);
+});
+
+test('computeImpactChromaticPulse escalates chromatic offset during hull impacts and honors userFxScale=0', () => {
+  const pressure = computeDepthPressureState({
+    capsuleY: 540,
+    waterSurfaceY: 120,
+    worldHeight: 720,
+    levelNumber: 6,
+    userFxScale: 1.0,
+    impactChromaticPulse: 0.95,
+    damageVignette: 0.85,
+  });
+  const waves: HullStressShockwave[] = [];
+  spawnHullStressShockwave(waves, { kind: 'hull_damage', x: 500, y: 400, intensity: 1.0 });
+
+  const pulse = computeImpactChromaticPulse(pressure, waves, 1.0, 0.04);
+  assert.ok(pulse.offsetPx > 7, `Expected strong chromatic aberration burst, got ${pulse.offsetPx}`);
+  assert.ok(pulse.alpha > 0.4);
+
+  const disabled = computeImpactChromaticPulse(pressure, waves, 0, 0.04);
+  assert.equal(disabled.offsetPx, 0);
+  assert.equal(disabled.alpha, 0);
+});
+
+test('stepWorld spawns hull stress shockwaves and chromatic pulses on mine, shield, and high-pressure wall impacts', async () => {
+  const { createWorld, stepWorld } = await import('./physics');
+
+  const idleInput = {
+    inflate: false,
+    flood: false,
+    trimLeft: false,
+    trimRight: false,
+    neutralize: false,
+    switchPodPressed: false,
+    selectSlot: 0 as const,
+  };
+
+  // 1. Hull damage from mine impact
+  const world = createWorld(0);
+  const cap = world.capsules[0];
+  const mine = world.mines[0];
+  assert.ok(mine);
+  cap.x = mine.x;
+  cap.y = mine.y;
+  stepWorld(world, idleInput, 1 / 60);
+
+  assert.ok(world.impactChromaticPulse > 0.7, 'Mine hull damage should trigger chromatic pulse');
+  assert.ok(
+    world.hullShockwaves.some((w) => w.kind === 'hull_damage'),
+    'Mine hull damage should spawn hull_damage shockwave'
+  );
+
+  // 2. Shield-absorbed impact
+  const shieldedWorld = createWorld(0, { hullPlating: 0, pressureShield: 1, airCapacity: 0 });
+  const sCap = shieldedWorld.capsules[0];
+  const sMine = shieldedWorld.mines[0];
+  sCap.x = sMine.x;
+  sCap.y = sMine.y;
+  stepWorld(shieldedWorld, idleInput, 1 / 60);
+
+  assert.ok(shieldedWorld.impactChromaticPulse > 0.5, 'Shield hit should trigger chromatic pulse');
+  assert.ok(
+    shieldedWorld.hullShockwaves.some((w) => w.kind === 'shield_impact'),
+    'Shield hit should spawn shield_impact shockwave'
+  );
+
+  // 3. High-speed wall collision under pressure
+  const wallWorld = createWorld(0);
+  const wCap = wallWorld.capsules[0];
+  const wall = wallWorld.level.walls[4]; // interior submerged baffle wall
+  assert.ok(wall);
+  wCap.x = wall.x - wCap.radius + 2;
+  wCap.y = wall.y + wall.h * 0.5;
+  wCap.vx = 240;
+  wCap.vy = 0;
+  stepWorld(wallWorld, idleInput, 1 / 60);
+
+  assert.ok(wallWorld.impactChromaticPulse > 0.25, 'High-speed wall impact should trigger chromatic pulse');
+  assert.ok(
+    wallWorld.hullShockwaves.some((w) => w.kind === 'pressure_impact'),
+    'High-speed wall impact should spawn pressure_impact shockwave'
   );
 });

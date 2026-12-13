@@ -840,6 +840,12 @@ export class GameEngine {
         : undefined;
     const localWaterDensity = activeZone ? activeZone.density : 1.0;
 
+    let activeShockwaveStrength = 0;
+    for (let i = 0; i < w.hullShockwaves.length; i++) {
+      const sw = w.hullShockwaves[i];
+      activeShockwaveStrength = Math.max(activeShockwaveStrength, sw.alpha * sw.intensity);
+    }
+
     return computeDepthPressureState({
       capsuleY: active ? active.y : w.level.waterSurfaceY,
       waterSurfaceY: w.level.waterSurfaceY,
@@ -852,6 +858,8 @@ export class GameEngine {
       userFxScale: this.pressureFxIntensity,
       creakPulse: soundEngine.getCreakPulse(),
       damageVignette: w.damageVignette,
+      impactChromaticPulse: w.impactChromaticPulse,
+      activeShockwaveStrength,
     });
   }
 

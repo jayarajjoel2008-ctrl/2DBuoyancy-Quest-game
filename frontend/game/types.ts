@@ -1,5 +1,5 @@
 import { MedalTier } from './medals';
-import type { PressureZoneId } from './pressureFx';
+import type { HullStressShockwave, PressureZoneId } from './pressureFx';
 import type { HolographicEcho, RadarRippleRing } from './radarRipples';
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'victory' | 'defeat';
@@ -432,6 +432,8 @@ export interface WorldState {
   hitstopTimer: number;
   shakeTrauma: number;
   damageVignette: number;
+  hullShockwaves: HullStressShockwave[];
+  impactChromaticPulse: number;
   events: SimEvent[];
 }
 

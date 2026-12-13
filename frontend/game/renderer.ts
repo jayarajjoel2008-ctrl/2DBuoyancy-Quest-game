@@ -1,6 +1,10 @@
 import { getCurrentState, getGateRect, getSonarBandSpec } from './physics';
 import { ParticlePool } from './particles';
-import type { DepthPressureState } from './pressureFx';
+import {
+  computeImpactChromaticPulse,
+  type DepthPressureState,
+  type HullStressShockwave,
+} from './pressureFx';
 import {
   computeSonarDistortionBands,
   sampleHarmonicRippleRadius,
@@ -399,9 +403,17 @@ export function renderGame(
     ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
   }
 
-  // 21. Dynamic depth-pressure underwater distortion, RGB chromatic aberration & crush vignette
-  if (!isTitleMode && pressure && (pressure.distortionStrength > 0.025 || pressure.edgeVignetteAlpha > 0.02)) {
-    applyDepthPressurePostFx(ctx, vp, pressure, t);
+  // 21. Dynamic depth-pressure underwater distortion, hull shockwaves, RGB chromatic aberration & crush vignette
+  const hasShockwaves = world.hullShockwaves.length > 0 && pressure && pressure.userFxScale > 0.01;
+  if (
+    !isTitleMode &&
+    pressure &&
+    (pressure.distortionStrength > 0.025 ||
+      pressure.edgeVignetteAlpha > 0.02 ||
+      pressure.chromaticOffsetPx > 0.2 ||
+      hasShockwaves)
+  ) {
+    applyDepthPressurePostFx(ctx, vp, pressure, world.hullShockwaves, t);
   }
 
   ctx.restore();
@@ -563,14 +575,121 @@ function applySonarRadialRippleDistortion(
   }
 }
 
+function applyHullShockwaveDistortion(
+  ctx: CanvasRenderingContext2D,
+  postCanvas: HTMLCanvasElement,
+  pw: number,
+  ph: number,
+  shockwaves: readonly HullStressShockwave[],
+  fxScale: number,
+  t: number
+): void {
+  if (fxScale <= 0.01 || shockwaves.length === 0) return;
+
+  for (let i = 0; i < shockwaves.length; i++) {
+    const sw = shockwaves[i];
+    if (sw.alpha <= 0.02 || sw.radius <= 4) continue;
+
+    const a = sw.alpha * fxScale;
+    const outerR = sw.radius;
+    const innerR = Math.max(4, outerR - sw.bandWidth);
+    const troughInnerR = Math.max(4, innerR - sw.bandWidth * 0.72);
+
+    // 1. Primary expanding radial lens refraction ring (outward shockwave bulge)
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(sw.x, sw.y, outerR, 0, Math.PI * 2);
+    ctx.arc(sw.x, sw.y, innerR, Math.PI * 2, 0, true);
+    ctx.closePath();
+    ctx.clip();
+
+    const crestScale = 1 + sw.distortionPx * a * 0.0026;
+    ctx.globalAlpha = Math.min(0.95, 0.72 + a * 0.25);
+    ctx.translate(sw.x, sw.y);
+    ctx.scale(crestScale, crestScale);
+    ctx.translate(-sw.x, -sw.y);
+    ctx.drawImage(postCanvas, 0, 0, pw, ph, 0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+    ctx.restore();
+
+    // 2. Trailing counter-compression trough ring
+    if (innerR > troughInnerR + 4) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, innerR, 0, Math.PI * 2);
+      ctx.arc(sw.x, sw.y, troughInnerR, Math.PI * 2, 0, true);
+      ctx.closePath();
+      ctx.clip();
+
+      const troughScale = 1 - sw.distortionPx * a * 0.0017;
+      ctx.globalAlpha = Math.min(0.85, 0.55 + a * 0.28);
+      ctx.translate(sw.x, sw.y);
+      ctx.scale(troughScale, troughScale);
+      ctx.translate(-sw.x, -sw.y);
+      ctx.drawImage(postCanvas, 0, 0, pw, ph, 0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+      ctx.restore();
+    }
+
+    // 3. Additive chromatic shockwave ring + hull-stress refraction arcs
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const primaryRgb =
+      sw.kind === 'hull_damage'
+        ? '255, 64, 108'
+        : sw.kind === 'shield_impact'
+          ? '103, 232, 249'
+          : '255, 194, 92';
+    const splitRgb = sw.kind === 'shield_impact' ? '192, 132, 252' : '0, 229, 255';
+
+    // Outer chromatic dispersion edge
+    ctx.strokeStyle = `rgba(${primaryRgb}, ${(0.48 * a).toFixed(3)})`;
+    ctx.lineWidth = Math.max(2, 5.2 * a);
+    ctx.beginPath();
+    ctx.arc(sw.x, sw.y, outerR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Inner counter-phase chromatic fringe
+    ctx.strokeStyle = `rgba(${splitRgb}, ${(0.42 * a).toFixed(3)})`;
+    ctx.lineWidth = Math.max(1.2, 2.6 * a);
+    ctx.beginPath();
+    ctx.arc(sw.x, sw.y, Math.max(4, outerR - 4.5), 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Sharp hull-stress fracture sparks on hull damage
+    if (sw.kind === 'hull_damage') {
+      ctx.strokeStyle = `rgba(255, 226, 235, ${(0.55 * a).toFixed(3)})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const ang = (k / 8) * Math.PI * 2 + sw.id * 0.7 + t * 0.4;
+        const r0 = Math.max(6, outerR - 10);
+        const r1 = outerR + 7;
+        ctx.moveTo(sw.x + Math.cos(ang) * r0, sw.y + Math.sin(ang) * r0);
+        ctx.lineTo(sw.x + Math.cos(ang) * r1, sw.y + Math.sin(ang) * r1);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
 function applyDepthPressurePostFx(
   ctx: CanvasRenderingContext2D,
   vp: ViewportTransform,
   pressure: DepthPressureState,
+  hullShockwaves: readonly HullStressShockwave[],
   t: number
 ): void {
+  const chromaticPulse = computeImpactChromaticPulse(
+    pressure,
+    hullShockwaves,
+    pressure.userFxScale,
+    t
+  );
+  const hasActiveShockwaves =
+    pressure.userFxScale > 0.01 && hullShockwaves.some((sw) => sw.alpha > 0.02);
+
   const captured =
-    pressure.barrelWarpPx > 0.12 || pressure.chromaticOffsetPx > 0.2
+    pressure.barrelWarpPx > 0.12 || chromaticPulse.offsetPx > 0.2 || hasActiveShockwaves
       ? captureBasinFrameToPostCanvas(ctx, vp)
       : null;
 
@@ -614,8 +733,21 @@ function applyDepthPressurePostFx(
         ctx.restore();
       }
 
-      // B. True RGB Chromatic Aberration (lateral red/cyan prismatic lens dispersion)
-      if (pressure.chromaticOffsetPx > 0.22 && pressure.chromaticAlpha > 0.018) {
+      // A2. Real-time hull stress shockwave radial screen distortion
+      if (hasActiveShockwaves) {
+        applyHullShockwaveDistortion(
+          ctx,
+          postCanvas,
+          pw,
+          ph,
+          hullShockwaves,
+          pressure.userFxScale,
+          t
+        );
+      }
+
+      // B. True RGB Chromatic Aberration + Dynamic Impact Chromatic Pulses
+      if (chromaticPulse.offsetPx > 0.22 && chromaticPulse.alpha > 0.018) {
         const cw = redCanvas.width;
         const ch = redCanvas.height;
 
@@ -637,28 +769,35 @@ function applyDepthPressurePostFx(
         cyanCtx.fillRect(0, 0, cw, ch);
         cyanCtx.globalCompositeOperation = 'source-over';
 
-        const offX = pressure.chromaticOffsetPx;
-        const offY = offX * 0.28;
+        const offX = chromaticPulse.offsetX;
+        const offY = chromaticPulse.offsetY;
 
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
-        ctx.globalAlpha = pressure.chromaticAlpha * 0.58;
+        ctx.globalAlpha = chromaticPulse.alpha * 0.65;
         ctx.drawImage(redCanvas, -offX, -offY, WORLD_WIDTH, WORLD_HEIGHT);
         ctx.drawImage(cyanCanvas, offX, offY, WORLD_WIDTH, WORLD_HEIGHT);
         ctx.restore();
 
         // Crisp prismatic red/cyan optical viewport rim fringes along outer basin edges
         ctx.save();
-        const rimAlpha = Math.min(0.45, pressure.chromaticAlpha * 0.85);
-        ctx.lineWidth = Math.max(1.5, offX * 0.8);
+        const rimAlpha = Math.min(0.62, chromaticPulse.alpha * 0.92);
+        const absOffX = Math.abs(offX);
+        const absOffY = Math.abs(offY);
+        ctx.lineWidth = Math.max(1.5, chromaticPulse.offsetPx * 0.72);
         ctx.strokeStyle = `rgba(255, 42, 88, ${rimAlpha.toFixed(3)})`;
-        ctx.strokeRect(offX * 0.65, offY * 0.65, WORLD_WIDTH - offX * 1.3, WORLD_HEIGHT - offY * 1.3);
+        ctx.strokeRect(
+          absOffX * 0.65,
+          absOffY * 0.65,
+          WORLD_WIDTH - absOffX * 1.3,
+          WORLD_HEIGHT - absOffY * 1.3
+        );
         ctx.strokeStyle = `rgba(0, 229, 255, ${rimAlpha.toFixed(3)})`;
         ctx.strokeRect(
-          offX * 1.4,
-          offY * 1.4,
-          WORLD_WIDTH - offX * 2.8,
-          WORLD_HEIGHT - offY * 2.8
+          absOffX * 1.4,
+          absOffY * 1.4,
+          WORLD_WIDTH - absOffX * 2.8,
+          WORLD_HEIGHT - absOffY * 2.8
         );
         ctx.restore();
       }

@@ -17,6 +17,7 @@ import {
   WORLD_WIDTH,
 } from './types';
 import { getUpgradeModifiers, sanitizeUpgrades } from './upgrades';
+import { spawnHullStressShockwave, stepHullStressShockwaves } from './pressureFx';
 import {
   spawnHazardEchoFlash,
   spawnHolographicEcho,
@@ -464,6 +465,8 @@ export function createWorldFromConfig(
     hitstopTimer: 0,
     shakeTrauma: 0,
     damageVignette: 0,
+    hullShockwaves: [],
+    impactChromaticPulse: 0,
     events: [],
   };
 }
@@ -582,6 +585,13 @@ function applyHullDamage(
     cap.scaleY = 0.86;
     world.hitstopTimer = 0.04;
     world.shakeTrauma = Math.min(1, world.shakeTrauma + 0.36);
+    world.impactChromaticPulse = Math.max(world.impactChromaticPulse, 0.68);
+    spawnHullStressShockwave(world.hullShockwaves, {
+      kind: 'shield_impact',
+      x: hitX,
+      y: hitY,
+      intensity: 0.78,
+    });
     world.events.push({ type: 'shield_hit', x: hitX, y: hitY, intensity: 1 });
     return;
   }
@@ -597,6 +607,14 @@ function applyHullDamage(
   world.hitstopTimer = 0.055;
   world.shakeTrauma = Math.min(1, world.shakeTrauma + 0.65);
   world.damageVignette = 0.85;
+  const shockIntensity = world.hull <= 1 ? 1.18 : 1.0;
+  world.impactChromaticPulse = Math.min(1, Math.max(world.impactChromaticPulse, 0.95 * shockIntensity));
+  spawnHullStressShockwave(world.hullShockwaves, {
+    kind: 'hull_damage',
+    x: hitX,
+    y: hitY,
+    intensity: shockIntensity,
+  });
   world.events.push({ type: eventType, x: hitX, y: hitY, intensity: 1 });
 
   if (world.hull <= 0) {
@@ -618,6 +636,8 @@ export function stepWorld(
   // Visual timers always tick in real dt
   world.shakeTrauma = Math.max(0, world.shakeTrauma - dt * 1.9);
   world.damageVignette = Math.max(0, world.damageVignette - dt * 2.2);
+  world.impactChromaticPulse = Math.max(0, world.impactChromaticPulse - dt * 1.85);
+  stepHullStressShockwaves(world.hullShockwaves, dt);
 
   for (const cap of world.capsules) {
     cap.hitFlashTimer = Math.max(0, cap.hitFlashTimer - dt);
@@ -1430,6 +1450,27 @@ export function stepWorld(
         const bumpIntensity = Math.min(1, res.impactSpeed / 220);
         cap.scaleX = 1.14;
         cap.scaleY = 0.88;
+        const depthStress = Math.max(
+          0,
+          Math.min(1, (cap.y - level.waterSurfaceY) / 480)
+        );
+        if (res.impactSpeed > 135 || (res.impactSpeed > 88 && depthStress > 0.45)) {
+          const shockIntensity = Math.min(
+            1,
+            (res.impactSpeed / 220) * (0.65 + depthStress * 0.55)
+          );
+          world.impactChromaticPulse = Math.max(
+            world.impactChromaticPulse,
+            shockIntensity * 0.72
+          );
+          world.shakeTrauma = Math.min(1, world.shakeTrauma + shockIntensity * 0.28);
+          spawnHullStressShockwave(world.hullShockwaves, {
+            kind: 'pressure_impact',
+            x: res.hitX,
+            y: res.hitY,
+            intensity: shockIntensity,
+          });
+        }
         world.events.push({
           type: 'wall_bump',
           x: res.hitX,

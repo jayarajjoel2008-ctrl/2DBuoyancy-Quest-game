@@ -1,5 +1,140 @@
 export type PressureZoneId = 'surface' | 'pelagic' | 'twilight' | 'abyssal';
 
+export type HullShockwaveKind = 'hull_damage' | 'shield_impact' | 'pressure_impact';
+
+export interface HullStressShockwave {
+  id: number;
+  kind: HullShockwaveKind;
+  x: number;
+  y: number;
+  radius: number;
+  startRadius: number;
+  maxRadius: number;
+  age: number;
+  duration: number;
+  intensity: number;
+  alpha: number;
+  bandWidth: number;
+  distortionPx: number;
+  chromaticBoostPx: number;
+}
+
+export const MAX_HULL_SHOCKWAVES = 12;
+
+let nextShockwaveId = 1;
+
+export function spawnHullStressShockwave(
+  shockwaves: HullStressShockwave[],
+  params: {
+    kind: HullShockwaveKind;
+    x: number;
+    y: number;
+    intensity?: number;
+  }
+): HullStressShockwave {
+  const intensity = clamp(params.intensity ?? 1, 0.2, 1.3);
+  const isHull = params.kind === 'hull_damage';
+  const isShield = params.kind === 'shield_impact';
+
+  const startRadius = isHull ? 18 : 14;
+  const maxRadius = (isHull ? 390 : isShield ? 280 : 230) * (0.85 + intensity * 0.22);
+  const duration = isHull ? 0.64 : isShield ? 0.48 : 0.44;
+  const bandWidth = isHull ? 54 : isShield ? 42 : 34;
+  const distortionPx = (isHull ? 14 : isShield ? 10 : 8.5) * intensity;
+  const chromaticBoostPx = (isHull ? 7.5 : isShield ? 4.8 : 4.0) * intensity;
+
+  const wave: HullStressShockwave = {
+    id: nextShockwaveId++,
+    kind: params.kind,
+    x: params.x,
+    y: params.y,
+    radius: startRadius,
+    startRadius,
+    maxRadius,
+    age: 0,
+    duration,
+    intensity,
+    alpha: 1,
+    bandWidth,
+    distortionPx,
+    chromaticBoostPx,
+  };
+
+  shockwaves.push(wave);
+  if (shockwaves.length > MAX_HULL_SHOCKWAVES) {
+    shockwaves.splice(0, shockwaves.length - MAX_HULL_SHOCKWAVES);
+  }
+  return wave;
+}
+
+export function stepHullStressShockwaves(shockwaves: HullStressShockwave[], dt: number): void {
+  if (dt <= 0 || shockwaves.length === 0) return;
+
+  let writeIdx = 0;
+  for (let i = 0; i < shockwaves.length; i++) {
+    const sw = shockwaves[i];
+    sw.age += dt;
+    if (sw.age >= sw.duration) {
+      continue;
+    }
+    const progress = Math.min(1, sw.age / Math.max(0.01, sw.duration));
+    const eased = 1 - Math.pow(1 - progress, 2.25);
+    sw.radius = sw.startRadius + (sw.maxRadius - sw.startRadius) * eased;
+
+    const fadeIn = Math.min(1, progress / 0.045);
+    const fadeOut = Math.pow(1 - progress, 1.45);
+    sw.alpha = fadeIn * fadeOut;
+
+    shockwaves[writeIdx++] = sw;
+  }
+  shockwaves.length = writeIdx;
+}
+
+export interface ImpactChromaticPulseResult {
+  offsetPx: number;
+  offsetX: number;
+  offsetY: number;
+  alpha: number;
+}
+
+/**
+ * Computes dynamic, oscillating RGB chromatic aberration dispersion from active
+ * hull stress shockwaves and transient impact pulses.
+ */
+export function computeImpactChromaticPulse(
+  pressure: Pick<DepthPressureState, 'chromaticOffsetPx' | 'chromaticAlpha' | 'impactPulseStrength'>,
+  shockwaves: readonly HullStressShockwave[],
+  userFxScale: number,
+  timeSec: number
+): ImpactChromaticPulseResult {
+  const fxScale = clamp(userFxScale, 0, 1);
+  if (fxScale <= 0.001) {
+    return { offsetPx: 0, offsetX: 0, offsetY: 0, alpha: 0 };
+  }
+
+  let shockOffset = 0;
+  let shockAlpha = 0;
+  for (let i = 0; i < shockwaves.length; i++) {
+    const sw = shockwaves[i];
+    const contrib = sw.chromaticBoostPx * sw.alpha * fxScale;
+    shockOffset = Math.max(shockOffset, contrib);
+    shockAlpha = Math.max(shockAlpha, sw.alpha * 0.42 * fxScale);
+  }
+
+  const pulsePower = clamp(pressure.impactPulseStrength, 0, 1);
+  // High-frequency damped optical vibration during impact/hull damage pulses
+  const strobe = pulsePower > 0.01 ? 1 + 0.32 * Math.sin(timeSec * 44) : 1;
+  const rawOffset = (pressure.chromaticOffsetPx + shockOffset) * strobe;
+  const offsetPx = Number(clamp(rawOffset, 0, 16).toFixed(2));
+
+  const angle = pulsePower > 0.01 ? Math.sin(timeSec * 19) * 0.42 : 0.27;
+  const offsetX = Number((offsetPx * Math.cos(angle)).toFixed(2));
+  const offsetY = Number((offsetPx * Math.sin(angle) + offsetPx * 0.22).toFixed(2));
+  const alpha = Number(clamp(Math.max(pressure.chromaticAlpha, shockAlpha), 0, 0.88).toFixed(3));
+
+  return { offsetPx, offsetX, offsetY, alpha };
+}
+
 export interface PressureTelemetryInput {
   capsuleY: number;
   waterSurfaceY: number;
@@ -12,6 +147,8 @@ export interface PressureTelemetryInput {
   userFxScale?: number; // 0..1 user preference for visual distortion/chromatic aberration
   creakPulse?: number; // 0..1 transient boost during an active hull-creak surge
   damageVignette?: number; // 0..1 impact trauma boost
+  impactChromaticPulse?: number; // 0..1 transient high-pressure impact / hull damage pulse
+  activeShockwaveStrength?: number; // 0..1 peak active hull stress shockwave intensity
 }
 
 export interface DepthPressureState {
@@ -30,6 +167,8 @@ export interface DepthPressureState {
   chromaticAlpha: number; // additive red/cyan edge fringe alpha
   edgeVignetteAlpha: number; // deep-sea crush vignette opacity
   microTremorPx: number; // subtle compression shiver amplitude in logical px
+  impactPulseStrength: number; // 0..1 transient impact/damage distortion & chromatic pulse drive
+  userFxScale: number; // 0..1 visual post-FX scale preference
   // Audio hull-creak & water-pressure filter parameters
   pressureMuffleHz: number; // depth-compressed master lowpass frequency
   creakFilterHz: number; // resonant bandpass cutoff for metallic hull groans
@@ -92,31 +231,38 @@ export function computeDepthPressureState(input: PressureTelemetryInput): DepthP
   const userFxScale = clamp(input.userFxScale ?? 0.85, 0, 1);
   const creakPulse = clamp(input.creakPulse ?? 0, 0, 1);
   const damageBoost = clamp(input.damageVignette ?? 0, 0, 1);
+  const impactPulse = clamp(input.impactChromaticPulse ?? 0, 0, 1);
+  const shockBoost = clamp(input.activeShockwaveStrength ?? 0, 0, 1);
+  const impactDrive = clamp(Math.max(impactPulse, damageBoost * 0.85, shockBoost * 0.9), 0, 1);
+  const impactPulseStrength = Number((impactDrive * userFxScale).toFixed(3));
 
-  // Only engage optical distortion once actually submerged past ~12% depth (or on hull impact)
+  // Only engage optical distortion once actually submerged past ~12% depth (or on hull/pressure impact)
   const activeVisualCurve =
     depthRatio <= 0.04
       ? 0
       : clamp((pressureIntensity - 0.08) / 0.92, 0, 1);
   const distortionStrength = Number(
-    clamp((activeVisualCurve + creakPulse * 0.22 + damageBoost * 0.25) * userFxScale, 0, 1).toFixed(
-      3
-    )
+    clamp(
+      (activeVisualCurve + creakPulse * 0.22 + damageBoost * 0.25 + impactDrive * 0.35) * userFxScale,
+      0,
+      1
+    ).toFixed(3)
   );
 
   const barrelWarpPx = Number((distortionStrength * 6.4).toFixed(2));
   const waveFrequency = Number((0.012 + distortionStrength * 0.013).toFixed(4));
   const waveSpeed = Number((1.15 + distortionStrength * 1.55).toFixed(2));
 
-  // Chromatic aberration scales cleanly with depth + pulses during hull groans / impacts
+  // Chromatic aberration scales cleanly with depth + surges sharply during hull damage / impacts
   const chromaticRaw =
-    activeVisualCurve * 4.4 + creakPulse * 2.1 + damageBoost * 2.6;
-  const chromaticOffsetPx = Number(clamp(chromaticRaw * userFxScale, 0, 6.5).toFixed(2));
+    activeVisualCurve * 4.4 + creakPulse * 2.1 + damageBoost * 2.6 + impactDrive * 5.8;
+  const chromaticOffsetPx = Number(clamp(chromaticRaw * userFxScale, 0, 12.5).toFixed(2));
   const chromaticAlpha = Number(
     clamp(
-      (activeVisualCurve * 0.44 + creakPulse * 0.16 + damageBoost * 0.18) * userFxScale,
+      (activeVisualCurve * 0.44 + creakPulse * 0.16 + damageBoost * 0.18 + impactDrive * 0.34) *
+        userFxScale,
       0,
-      0.58
+      0.86
     ).toFixed(3)
   );
 
@@ -126,9 +272,10 @@ export function computeDepthPressureState(input: PressureTelemetryInput): DepthP
 
   const microTremorPx = Number(
     clamp(
-      (Math.max(0, hullCreakStress - 0.48) * 2.4 + creakPulse * 1.65) * userFxScale,
+      (Math.max(0, hullCreakStress - 0.48) * 2.4 + creakPulse * 1.65 + impactDrive * 1.45) *
+        userFxScale,
       0,
-      2.4
+      3.2
     ).toFixed(2)
   );
 
@@ -168,6 +315,8 @@ export function computeDepthPressureState(input: PressureTelemetryInput): DepthP
     chromaticAlpha,
     edgeVignetteAlpha,
     microTremorPx,
+    impactPulseStrength,
+    userFxScale,
     pressureMuffleHz,
     creakFilterHz,
     creakFilterQ,
