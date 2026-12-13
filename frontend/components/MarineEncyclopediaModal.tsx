@@ -250,7 +250,6 @@ export const MarineEncyclopediaModal: React.FC<MarineEncyclopediaModalProps> = (
   const [searchQuery, setSearchQuery] = useState('');
   const [onlyDiscovered, setOnlyDiscovered] = useState(false);
   const [selectedId, setSelectedId] = useState<string>(CODEX_ENTRIES[0].id);
-  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   const discoveredSet = useMemo(
     () => new Set(codexState.discoveredIds),
@@ -330,13 +329,6 @@ export const MarineEncyclopediaModal: React.FC<MarineEncyclopediaModalProps> = (
       countText: `${stats.byCategory.artifacts.discovered}/${stats.byCategory.artifacts.total}`,
     },
   ];
-
-  const showImagePlate = Boolean(
-    activeEntry &&
-      isSelectedDiscovered &&
-      activeEntry.imageUrl &&
-      !failedImages[activeEntry.id]
-  );
 
   return (
     <div
@@ -506,26 +498,12 @@ export const MarineEncyclopediaModal: React.FC<MarineEncyclopediaModalProps> = (
               <div className="mx-auto max-w-2xl space-y-5">
                 {/* Specimen Plate Frame */}
                 <div className="overflow-hidden rounded-lg border border-[#244154] bg-[#051019]">
-                  <div className="relative h-56 sm:h-64 w-full overflow-hidden bg-[#05111B]">
-                    {showImagePlate && activeEntry.imageUrl ? (
-                      <img
-                        src={activeEntry.imageUrl}
-                        alt={`${activeEntry.name} scientific field plate`}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedImages((prev) => ({ ...prev, [activeEntry.id]: true }))
-                        }
-                        className={`h-full w-full object-cover object-center ${
-                          activeEntry.imageCropZoom ? 'scale-[1.52]' : ''
-                        }`}
-                      />
-                    ) : (
-                      <SpecimenBlueprintSvg
-                        kind={activeEntry.diagramKind}
-                        category={activeEntry.category}
-                        locked={!isSelectedDiscovered}
-                      />
-                    )}
+                  <div className="relative h-56 sm:h-64 w-full overflow-hidden bg-[radial-gradient(circle_at_50%_45%,rgba(46,230,166,0.12),rgba(5,17,27,0.98)_76%)]">
+                    <SpecimenBlueprintSvg
+                      kind={activeEntry.diagramKind}
+                      category={activeEntry.category}
+                      locked={!isSelectedDiscovered}
+                    />
                   </div>
 
                   {/* Clean Plate Caption Line below media (no overlaid text) */}

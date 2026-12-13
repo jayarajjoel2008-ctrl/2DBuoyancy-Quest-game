@@ -48,8 +48,6 @@ export interface CodexEntry {
   sonarSignature: 'Wide Omni' | '0.6 kHz Low' | '4.2 kHz High';
   discoveryTrigger: CodexDiscoveryTrigger;
   unlockHint: string;
-  imageUrl?: string;
-  imageCropZoom?: boolean;
   diagramKind: CodexDiagramKind;
   traits: [string, string, string];
   habitatOrOrigin: string;
@@ -106,7 +104,6 @@ export const CODEX_ENTRIES: CodexEntry[] = [
     sonarSignature: 'Wide Omni',
     discoveryTrigger: 'starter',
     unlockHint: 'Cataloged during initial surface vessel reconnaissance.',
-    imageUrl: './frontend/assets/images/codex_lantern_angler_1796991322888.jpg',
     diagramKind: 'angler',
     traits: [
       'symbiotic amber photophore lure suspended from an articulated dorsal illicium',
@@ -130,8 +127,6 @@ export const CODEX_ENTRIES: CodexEntry[] = [
     sonarSignature: '4.2 kHz High',
     discoveryTrigger: 'starter',
     unlockHint: 'Cataloged during initial surface vessel reconnaissance.',
-    imageUrl: './frontend/assets/images/codex_glass_medusa_1796991325447.jpg',
-    imageCropZoom: true,
     diagramKind: 'medusa',
     traits: [
       'optically clear mesoglea bell interlaced with emerald-cyan radial canals',
@@ -226,7 +221,6 @@ export const CODEX_ENTRIES: CodexEntry[] = [
     sonarSignature: '0.6 kHz Low',
     discoveryTrigger: 'starter',
     unlockHint: 'Cataloged during initial surface vessel reconnaissance.',
-    imageUrl: './frontend/assets/images/codex_black_smoker_1796991325657.jpg',
     diagramKind: 'black_smoker',
     traits: [
       'precipitated chalcopyrite and iron-sulfide towers rising up to twelve meters',
@@ -250,7 +244,6 @@ export const CODEX_ENTRIES: CodexEntry[] = [
     sonarSignature: 'Wide Omni',
     discoveryTrigger: 'starter',
     unlockHint: 'Cataloged during initial surface vessel reconnaissance.',
-    imageUrl: './frontend/assets/images/codex_brine_geyser_1796991326676.jpg',
     diagramKind: 'brine_chimney',
     traits: [
       'porous pale carbonate spires overflowing with shimmering hypersaline brine',
@@ -345,7 +338,6 @@ export const CODEX_ENTRIES: CodexEntry[] = [
     sonarSignature: 'Wide Omni',
     discoveryTrigger: 'starter',
     unlockHint: 'Cataloged during initial surface vessel reconnaissance.',
-    imageUrl: './frontend/assets/images/codex_brass_bathysphere_1796991327472.jpg',
     diagramKind: 'bathysphere',
     traits: [
       'riveted marine-bronze shell encrusted with verdigris patina and calcareous worm tubes',
@@ -369,7 +361,6 @@ export const CODEX_ENTRIES: CodexEntry[] = [
     sonarSignature: '0.6 kHz Low',
     discoveryTrigger: 'starter',
     unlockHint: 'Cataloged during initial surface vessel reconnaissance.',
-    imageUrl: './frontend/assets/images/codex_encrypted_beacon_1796991328286.jpg',
     diagramKind: 'cipher_beacon',
     traits: [
       'hexagonal anodized-titanium housing wrapped in corroded copper induction coils',
