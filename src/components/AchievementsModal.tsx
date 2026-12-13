@@ -3,12 +3,21 @@ import { Award, Check, Coins, Lock, Shield, Trophy, X } from 'lucide-react';
 import {
   ACHIEVEMENT_CATEGORY_LABELS,
   AchievementCategory,
+  EvaluatedAchievement,
   EvaluatedAchievementsSummary,
   PILOT_BADGES,
-  PilotInsigniaKind,
+  PilotBadgeDefinition,
   TROPHY_TIER_LABELS,
-  TrophyTier,
 } from '../game/achievements';
+import { TIER_PALETTE } from './holographicBadgeUtils';
+import {
+  EquippedBadgeFxOverlay,
+  getTierGlowVars,
+  PilotBadgeEmblem,
+  useHolographicTilt,
+} from './PilotBadgeEffects';
+
+export { PilotBadgeEmblem } from './PilotBadgeEffects';
 
 interface AchievementsModalProps {
   isOpen: boolean;
@@ -21,140 +30,91 @@ interface AchievementsModalProps {
   onClose: () => void;
 }
 
-const TIER_PALETTE: Record<
-  TrophyTier,
-  { stroke: string; fill: string; text: string; border: string; surface: string }
-> = {
-  bronze: {
-    stroke: '#D99B5E',
-    fill: '#6E421B',
-    text: 'text-[#EAB67E]',
-    border: 'border-[#C98A4B]/45',
-    surface: 'bg-[#1D1712]',
-  },
-  silver: {
-    stroke: '#C7DCE8',
-    fill: '#334E61',
-    text: 'text-[#D6EAF5]',
-    border: 'border-[#94B8CC]/45',
-    surface: 'bg-[#111E28]',
-  },
-  gold: {
-    stroke: '#FFD166',
-    fill: '#6B4C0E',
-    text: 'text-[#FFE29A]',
-    border: 'border-[#E5A93B]/55',
-    surface: 'bg-[#1D1B10]',
-  },
-  abyssal: {
-    stroke: '#2EE6A6',
-    fill: '#0E4A45',
-    text: 'text-[#8BF7D0]',
-    border: 'border-[#2EE6A6]/55',
-    surface: 'bg-[#0C2224]',
-  },
-};
-
-export function PilotBadgeEmblem({
-  insignia,
-  tier,
-  locked = false,
-  size = 44,
+function PilotBadgeCard({
+  badge,
+  isUnlocked,
+  isEquipped,
+  sourceAch,
+  onEquipBadge,
 }: {
-  insignia: PilotInsigniaKind;
-  tier: TrophyTier;
-  locked?: boolean;
-  size?: number;
+  badge: PilotBadgeDefinition;
+  isUnlocked: boolean;
+  isEquipped: boolean;
+  sourceAch: EvaluatedAchievement | null | undefined;
+  onEquipBadge: (badgeId: string) => void;
 }) {
-  const pal = TIER_PALETTE[tier];
-  const stroke = locked ? '#536D7D' : pal.stroke;
-  const fill = locked ? '#0B1A24' : pal.fill;
-  const accent = locked ? '#3F5666' : tier === 'abyssal' ? '#67E8F9' : '#FFF4D2';
+  const pal = TIER_PALETTE[badge.tier];
+  const tilt = useHolographicTilt<HTMLElement>({
+    enabled: isEquipped,
+    maxTiltDeg: 8,
+  });
 
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 48 48"
-      className="shrink-0"
-      role="img"
-      aria-label={`${insignia} pilot badge emblem`}
+    <article
+      ref={tilt.ref}
+      data-testid={`pilot-badge-card-${badge.id}`}
+      data-tilting={tilt.isTilting ? 'true' : undefined}
+      style={isEquipped ? getTierGlowVars(badge.tier) : undefined}
+      {...tilt.pointerHandlers}
+      className={`relative flex flex-col justify-between overflow-hidden rounded-lg border p-4 ${
+        isEquipped
+          ? `badge-holo-card ${pal.equippedBorder} ${pal.equippedSurface}`
+          : isUnlocked
+            ? `${pal.border} bg-[#0A1E2C]`
+            : 'border-[#1E3445] bg-[#071520]'
+      }`}
     >
-      {/* Octagonal Naval Crest Shield */}
-      <polygon
-        points="24,3 39,10 44,24 39,38 24,45 9,38 4,24 9,10"
-        fill={fill}
-        fillOpacity={locked ? '0.45' : '0.42'}
-        stroke={stroke}
-        strokeWidth="2"
-      />
-      <polygon
-        points="24,7 36,12.5 40,24 36,35.5 24,41 12,35.5 8,24 12,12.5"
-        fill="none"
-        stroke={stroke}
-        strokeOpacity="0.4"
-        strokeWidth="1"
-      />
+      {isEquipped && <EquippedBadgeFxOverlay tier={badge.tier} density="card" />}
 
-      <g fill="none" stroke={accent} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        {insignia === 'compass' && (
-          <>
-            <circle cx="24" cy="24" r="9" />
-            <polygon points="24,13 27,24 24,35 21,24" fill={stroke} fillOpacity="0.55" />
-            <line x1="13" y1="24" x2="35" y2="24" />
-          </>
+      <div className={isEquipped ? 'badge-holo-content relative z-10' : 'relative z-10'}>
+        <div className="flex items-center justify-between gap-2">
+          <PilotBadgeEmblem
+            insignia={badge.insignia}
+            tier={badge.tier}
+            locked={!isUnlocked}
+            size={48}
+            equipped={isEquipped}
+          />
+          <span
+            className={`font-mono text-[11px] font-semibold ${
+              isUnlocked ? pal.text : 'text-[#668499]'
+            }`}
+          >
+            {TROPHY_TIER_LABELS[badge.tier]}
+          </span>
+        </div>
+
+        <h3 className="mt-3 font-display text-base font-bold text-[#F4F9FC]">
+          {badge.name}
+        </h3>
+        <p className="mt-1 text-xs leading-relaxed text-[#A8C8D9]">
+          {badge.description}
+        </p>
+      </div>
+
+      <div className="relative z-10 mt-4 pt-3 border-t border-slate-700/40">
+        {isUnlocked ? (
+          <button
+            type="button"
+            data-testid={`equip-badge-${badge.id}`}
+            onClick={() => onEquipBadge(badge.id)}
+            disabled={isEquipped}
+            className={`w-full h-9 rounded-md text-xs font-bold border transition-colors whitespace-nowrap ${
+              isEquipped
+                ? 'border-[#2EE6A6]/60 bg-[#10302A]/90 text-[#8BF7D0] cursor-default'
+                : 'border-[#67E8F9]/60 bg-[#102E42] text-[#E0F7FF] hover:bg-[#163D57] cursor-pointer'
+            }`}
+          >
+            {isEquipped ? 'Equipped' : 'Equip Badge'}
+          </button>
+        ) : (
+          <div className="text-[11px] text-[#789AB0] leading-snug">
+            <span className="font-semibold text-[#9BBCD0]">Unlock: </span>
+            {sourceAch ? sourceAch.definition.name : 'Complete milestone'}
+          </div>
         )}
-        {insignia === 'scholar' && (
-          <>
-            <path d="M14,17 C18,15 22,16 24,19 C26,16 30,15 34,17 L34,32 C30,30 26,31 24,34 C22,31 18,30 14,32 Z" />
-            <line x1="24" y1="19" x2="24" y2="34" />
-            <circle cx="24" cy="13" r="2" fill={accent} />
-          </>
-        )}
-        {insignia === 'lockmaster' && (
-          <>
-            <rect x="15" y="21" width="18" height="13" rx="2" fill={stroke} fillOpacity="0.3" />
-            <path d="M19,21 L19,17 A5,5 0 0,1 29,17 L29,21" />
-            <circle cx="24" cy="27" r="2.2" fill={accent} />
-          </>
-        )}
-        {insignia === 'cipher' && (
-          <>
-            <polygon points="24,13 33,18.5 33,29.5 24,35 15,29.5 15,18.5" />
-            <path d="M18,24 Q21,19 24,24 T30,24" />
-            <circle cx="24" cy="24" r="2" fill={accent} />
-          </>
-        )}
-        {insignia === 'valve' && (
-          <>
-            <path d="M24,12 L31,22 L26.5,22 L26.5,35 L21.5,35 L21.5,22 L17,22 Z" fill={stroke} fillOpacity="0.45" />
-            <path d="M14,31 Q24,27 34,31" />
-          </>
-        )}
-        {insignia === 'commander' && (
-          <>
-            <polygon points="24,12 27.5,20 36,20.5 29.5,26 31.5,34.5 24,30 16.5,34.5 18.5,26 12,20.5 20.5,20" fill={stroke} fillOpacity="0.5" />
-          </>
-        )}
-        {insignia === 'seedrunner' && (
-          <>
-            <path d="M14,29 L24,14 L34,29 Z" fill={stroke} fillOpacity="0.35" />
-            <path d="M18,33 L30,33" />
-            <circle cx="24" cy="24" r="3" fill={accent} />
-          </>
-        )}
-        {insignia === 'sovereign' && (
-          <>
-            <path d="M24,11 L24,36" />
-            <path d="M16,16 L16,23 C16,27 24,27 24,27 C24,27 32,27 32,23 L32,16" />
-            <polyline points="21,14 24,11 27,14" />
-            <polyline points="13.5,18.5 16,16 18.5,18.5" />
-            <polyline points="29.5,18.5 32,16 34.5,18.5" />
-            <circle cx="24" cy="33" r="2.2" fill={accent} />
-          </>
-        )}
-      </g>
-    </svg>
+      </div>
+    </article>
   );
 }
 
@@ -170,6 +130,10 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'trophies' | 'badges'>('trophies');
   const [categoryFilter, setCategoryFilter] = useState<AchievementCategory | 'all'>('all');
+  const headerCrestTilt = useHolographicTilt<HTMLDivElement>({
+    enabled: isOpen,
+    maxTiltDeg: 9,
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -191,6 +155,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
   if (!isOpen) return null;
 
   const unlockedBadgeSet = new Set(summary.unlockedBadgeIds);
+  const equippedTierPal = TIER_PALETTE[summary.equippedBadge.tier];
 
   return (
     <div
@@ -255,26 +220,37 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
 
         {/* Active Equipped Pilot Crest Strip */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-700/45 bg-[#081A27] px-6 py-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <PilotBadgeEmblem
-              insignia={summary.equippedBadge.insignia}
-              tier={summary.equippedBadge.tier}
-              size={40}
-            />
-            <div className="min-w-0">
-              <div className="text-xs text-[#85A9BE]">
-                Active Pilot Crest · <span className="text-[#E6F1F5] font-semibold">{pilotName}</span>
-              </div>
-              <div className="flex items-center gap-2 mt-0.5">
-                <span
-                  className="font-display text-sm font-bold text-[#F4F9FC] truncate"
-                  data-testid="equipped-badge-name"
-                >
-                  {summary.equippedBadge.name}
-                </span>
-                <span className="text-xs text-[#8EB2C7] font-mono">
-                  · {TROPHY_TIER_LABELS[summary.equippedBadge.tier]} Tier
-                </span>
+          <div
+            ref={headerCrestTilt.ref}
+            data-testid="active-pilot-crest"
+            data-tilting={headerCrestTilt.isTilting ? 'true' : undefined}
+            style={getTierGlowVars(summary.equippedBadge.tier)}
+            {...headerCrestTilt.pointerHandlers}
+            className={`badge-holo-card relative overflow-hidden flex items-center gap-3 min-w-0 rounded-lg border ${equippedTierPal.equippedBorder} ${equippedTierPal.equippedSurface} px-3.5 py-2`}
+          >
+            <EquippedBadgeFxOverlay tier={summary.equippedBadge.tier} density="compact" />
+            <div className="badge-holo-content relative z-10 flex items-center gap-3 min-w-0">
+              <PilotBadgeEmblem
+                insignia={summary.equippedBadge.insignia}
+                tier={summary.equippedBadge.tier}
+                size={40}
+                equipped
+              />
+              <div className="min-w-0">
+                <div className="text-xs text-[#85A9BE]">
+                  Active Pilot Crest · <span className="text-[#E6F1F5] font-semibold">{pilotName}</span>
+                </div>
+                <div className="flex items-center gap-2 mt-0.5">
+                  <span
+                    className="font-display text-sm font-bold text-[#F4F9FC] truncate"
+                    data-testid="equipped-badge-name"
+                  >
+                    {summary.equippedBadge.name}
+                  </span>
+                  <span className={`text-xs font-mono font-semibold ${equippedTierPal.text}`}>
+                    · {TROPHY_TIER_LABELS[summary.equippedBadge.tier]} Tier
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -506,71 +482,19 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
               {PILOT_BADGES.map((badge) => {
                 const isUnlocked = unlockedBadgeSet.has(badge.id);
                 const isEquipped = summary.equippedBadge.id === badge.id;
-                const pal = TIER_PALETTE[badge.tier];
                 const sourceAch = badge.unlockAchievementId
                   ? summary.items.find((i) => i.definition.id === badge.unlockAchievementId)
                   : null;
 
                 return (
-                  <article
+                  <PilotBadgeCard
                     key={badge.id}
-                    data-testid={`pilot-badge-card-${badge.id}`}
-                    className={`flex flex-col justify-between rounded-lg border p-4 ${
-                      isEquipped
-                        ? 'border-[#2EE6A6]/70 bg-[#0D262B]'
-                        : isUnlocked
-                          ? `${pal.border} bg-[#0A1E2C]`
-                          : 'border-[#1E3445] bg-[#071520]'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <PilotBadgeEmblem
-                          insignia={badge.insignia}
-                          tier={badge.tier}
-                          locked={!isUnlocked}
-                          size={48}
-                        />
-                        <span
-                          className={`font-mono text-[11px] font-semibold ${
-                            isUnlocked ? pal.text : 'text-[#668499]'
-                          }`}
-                        >
-                          {TROPHY_TIER_LABELS[badge.tier]}
-                        </span>
-                      </div>
-
-                      <h3 className="mt-3 font-display text-base font-bold text-[#F4F9FC]">
-                        {badge.name}
-                      </h3>
-                      <p className="mt-1 text-xs leading-relaxed text-[#A8C8D9]">
-                        {badge.description}
-                      </p>
-                    </div>
-
-                    <div className="mt-4 pt-3 border-t border-slate-700/40">
-                      {isUnlocked ? (
-                        <button
-                          type="button"
-                          data-testid={`equip-badge-${badge.id}`}
-                          onClick={() => onEquipBadge(badge.id)}
-                          disabled={isEquipped}
-                          className={`w-full h-9 rounded-md text-xs font-bold border transition-colors whitespace-nowrap ${
-                            isEquipped
-                              ? 'border-[#2EE6A6]/60 bg-[#10302A] text-[#8BF7D0] cursor-default'
-                              : 'border-[#67E8F9]/60 bg-[#102E42] text-[#E0F7FF] hover:bg-[#163D57] cursor-pointer'
-                          }`}
-                        >
-                          {isEquipped ? 'Equipped' : 'Equip Badge'}
-                        </button>
-                      ) : (
-                        <div className="text-[11px] text-[#789AB0] leading-snug">
-                          <span className="font-semibold text-[#9BBCD0]">Unlock: </span>
-                          {sourceAch ? sourceAch.definition.name : 'Complete milestone'}
-                        </div>
-                      )}
-                    </div>
-                  </article>
+                    badge={badge}
+                    isUnlocked={isUnlocked}
+                    isEquipped={isEquipped}
+                    sourceAch={sourceAch}
+                    onEquipBadge={onEquipBadge}
+                  />
                 );
               })}
             </div>

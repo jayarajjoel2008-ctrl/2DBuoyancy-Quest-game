@@ -47,11 +47,139 @@
   );
 }
 
+@keyframes badge-aura-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes badge-holo-shimmer {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@keyframes badge-particle-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.5);
+  }
+  20% {
+    opacity: 0.95;
+    transform: translate3d(var(--drift-x, 4px), 0px, 0) scale(1);
+  }
+  75% {
+    opacity: 0.8;
+    transform: translate3d(calc(var(--drift-x, 4px) * -0.6), var(--drift-y, -18px), 0) scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift-x, 4px), calc(var(--drift-y, -18px) * 1.35), 0) scale(0.35);
+  }
+}
+
+@keyframes badge-orbit-spark {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.65) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2) rotate(45deg);
+  }
+}
+
+@keyframes badge-card-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 14px -3px var(--badge-glow, rgba(46, 230, 166, 0.42)),
+      inset 0 0 14px -6px var(--badge-glow-secondary, rgba(103, 232, 249, 0.25));
+  }
+  50% {
+    box-shadow:
+      0 0 22px -1px var(--badge-glow, rgba(46, 230, 166, 0.65)),
+      inset 0 0 18px -4px var(--badge-glow-secondary, rgba(103, 232, 249, 0.38));
+  }
+}
+
+.badge-holo-card {
+  --tilt-x: 0deg;
+  --tilt-y: 0deg;
+  --foil-x: 50%;
+  --foil-y: 50%;
+  --foil-angle: 118deg;
+  --foil-opacity: 0.28;
+  --glare-opacity: 0.08;
+  transform-style: preserve-3d;
+  transform: perspective(680px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    background-color 200ms ease;
+  animation: badge-card-glow 3.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.badge-holo-card[data-tilting='true'] {
+  --foil-opacity: 0.5;
+  --glare-opacity: 0.26;
+  transition:
+    transform 70ms linear,
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.badge-holo-foil {
+  background-size: 220% 220%;
+  opacity: var(--foil-opacity, 0.28);
+  mix-blend-mode: screen;
+  animation: badge-holo-shimmer 7s ease-in-out infinite;
+  transition: opacity 220ms ease;
+}
+
+.badge-holo-glare {
+  opacity: var(--glare-opacity, 0.08);
+  mix-blend-mode: overlay;
+  transition: opacity 220ms ease;
+}
+
+.badge-holo-content {
+  transform: translateZ(10px);
+}
+
+.badge-aura-pulse {
+  animation: badge-aura-pulse 2.8s ease-in-out infinite;
+}
+
+.badge-particle-mote {
+  animation: badge-particle-rise var(--p-dur, 3.2s) ease-in-out var(--p-delay, 0s) infinite;
+}
+
+.badge-orbit-spark {
+  animation: badge-orbit-spark var(--s-dur, 2.4s) ease-in-out var(--s-delay, 0s) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .badge-holo-card {
+    transform: none !important;
   }
 }

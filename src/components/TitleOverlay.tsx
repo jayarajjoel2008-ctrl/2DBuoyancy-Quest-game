@@ -3,7 +3,13 @@ import { PilotBadgeDefinition } from '../game/achievements';
 import { LEVELS } from '../game/levels';
 import { formatClearTime } from '../game/storage';
 import { LevelRecord } from '../game/types';
-import { PilotBadgeEmblem } from './AchievementsModal';
+import { TIER_PALETTE } from './holographicBadgeUtils';
+import {
+  EquippedBadgeFxOverlay,
+  getTierGlowVars,
+  PilotBadgeEmblem,
+  useHolographicTilt,
+} from './PilotBadgeEffects';
 
 interface TitleOverlayProps {
   highestUnlockedLevel: number;
@@ -63,33 +69,46 @@ export function TitleOverlay({
   const activeCfg = LEVELS[clampedSelection] ?? LEVELS[0];
   const activeRecord = records[activeCfg.levelNumber];
   const clearedStages = LEVELS.filter((lvl) => (records[lvl.levelNumber]?.clears ?? 0) > 0).length;
+  const equippedTierPalette = TIER_PALETTE[equippedBadge.tier];
+  const titleBadgeTilt = useHolographicTilt<HTMLButtonElement>({
+    enabled: true,
+    maxTiltDeg: 10,
+  });
 
   return (
     <div className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none px-4 py-3 sm:px-8 sm:py-5">
       {/* Top utility row: Active Pilot Crest on left + Upgrade Bay, Trophies, Encyclopedia, Leaderboard, Settings, Mute on right */}
       <div className="flex justify-between items-center gap-2 flex-wrap">
         <button
+          ref={titleBadgeTilt.ref}
           type="button"
           tabIndex={-1}
           data-testid="title-pilot-badge-btn"
+          data-tilting={titleBadgeTilt.isTilting ? 'true' : undefined}
+          style={getTierGlowVars(equippedBadge.tier)}
+          {...titleBadgeTilt.pointerHandlers}
           onClick={(e) => {
             e.currentTarget.blur();
             onOpenAchievements();
           }}
           title="Open Achievements & Pilot Badges"
-          className="pointer-events-auto flex items-center gap-2.5 h-10 pl-2 pr-3.5 rounded-md bg-[#081A27]/92 border border-[#C99B4E]/50 text-left hover:border-[#FFD166] hover:bg-[#0E2434] transition-colors cursor-pointer whitespace-nowrap"
+          className={`pointer-events-auto badge-holo-card relative overflow-hidden flex items-center gap-2.5 h-10 pl-2 pr-3.5 rounded-md ${equippedTierPalette.equippedSurface} border ${equippedTierPalette.equippedBorder} text-left cursor-pointer whitespace-nowrap`}
         >
-          <PilotBadgeEmblem
-            insignia={equippedBadge.insignia}
-            tier={equippedBadge.tier}
-            size={28}
-          />
-          <div className="leading-tight">
-            <div className="text-[11px] font-display font-bold text-[#F4F9FC]">
-              {pilotName}
-            </div>
-            <div className="text-[10px] font-mono-num text-[#FFD166]">
-              {equippedBadge.name}
+          <EquippedBadgeFxOverlay tier={equippedBadge.tier} density="compact" />
+          <div className="badge-holo-content relative z-10 flex items-center gap-2.5">
+            <PilotBadgeEmblem
+              insignia={equippedBadge.insignia}
+              tier={equippedBadge.tier}
+              size={28}
+              equipped
+            />
+            <div className="leading-tight">
+              <div className="text-[11px] font-display font-bold text-[#F4F9FC] drop-shadow-sm">
+                {pilotName}
+              </div>
+              <div className={`text-[10px] font-mono-num font-semibold ${equippedTierPalette.text}`}>
+                {equippedBadge.name}
+              </div>
             </div>
           </div>
         </button>
