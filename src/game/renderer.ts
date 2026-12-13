@@ -2,6 +2,7 @@ import { getCurrentState, getGateRect, getSonarBandSpec } from './physics';
 import { ParticlePool } from './particles';
 import type { DepthPressureState } from './pressureFx';
 import {
+  computeSonarDistortionBands,
   sampleHarmonicRippleRadius,
   type HolographicEcho,
   type RadarRippleRing,
@@ -360,7 +361,10 @@ export function renderGame(
     drawWaterSurface(ctx, waterY, t);
   }
 
-  // 17b. Active Sonar Radial Scanning Pulse, Dynamic Expanding Radar Ripples & Glowing Holographic Echoes
+  // 17b. Radial Sonar Ripple Refraction Distortion, Scanning Pulse, Radar Ripples & Holographic Echoes
+  if (!isTitleMode && world.sonar.active) {
+    applySonarRadialRippleDistortion(ctx, vp, world.sonar, t);
+  }
   if (world.sonar.active) {
     drawSonarWave(ctx, world.sonar, t);
   }
@@ -439,35 +443,141 @@ function getPressurePostBuffers(): PressurePostBuffers | null {
   return cachedPressureBuffers;
 }
 
+function captureBasinFrameToPostCanvas(
+  ctx: CanvasRenderingContext2D,
+  vp: ViewportTransform
+): { buffers: PressurePostBuffers; pw: number; ph: number } | null {
+  const sourceCanvas = ctx.canvas;
+  const buffers =
+    sourceCanvas && sourceCanvas.width > 0 && sourceCanvas.height > 0
+      ? getPressurePostBuffers()
+      : null;
+  if (!buffers) return null;
+
+  const dprX = sourceCanvas.width / Math.max(1, vp.canvasWidth);
+  const dprY = sourceCanvas.height / Math.max(1, vp.canvasHeight);
+  const sx = Math.max(0, Math.round(vp.offsetX * dprX));
+  const sy = Math.max(0, Math.round(vp.offsetY * dprY));
+  const sw = Math.min(sourceCanvas.width - sx, Math.round(WORLD_WIDTH * vp.scale * dprX));
+  const sh = Math.min(sourceCanvas.height - sy, Math.round(WORLD_HEIGHT * vp.scale * dprY));
+  if (sw <= 16 || sh <= 16) return null;
+
+  const { postCanvas, postCtx } = buffers;
+  const pw = postCanvas.width;
+  const ph = postCanvas.height;
+  postCtx.globalCompositeOperation = 'source-over';
+  postCtx.clearRect(0, 0, pw, ph);
+  postCtx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, pw, ph);
+  return { buffers, pw, ph };
+}
+
+/**
+ * Applies concentric optical radial ripple distortion (wavefront refraction crest +
+ * counter-refraction trough) across the underwater scene as an active sonar pulse expands.
+ */
+function applySonarRadialRippleDistortion(
+  ctx: CanvasRenderingContext2D,
+  vp: ViewportTransform,
+  sonar: SonarPulseState,
+  t: number
+): void {
+  const bands = computeSonarDistortionBands(sonar);
+  if (bands.length === 0) return;
+
+  const captured = captureBasinFrameToPostCanvas(ctx, vp);
+  if (!captured) return;
+  const { buffers, pw, ph } = captured;
+  const { postCanvas } = buffers;
+  const isOmni = sonar.halfArc >= Math.PI - 0.01 || sonar.frequency === 'wide';
+
+  for (let b = 0; b < bands.length; b++) {
+    const band = bands[b];
+    const span = Math.max(0.05, band.endAngle - band.startAngle);
+    const steps = isOmni ? 84 : Math.max(28, Math.round(span * 42));
+
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const theta = band.startAngle + (span * i) / steps;
+      const rOut = sampleHarmonicRippleRadius(
+        band.outerRadius,
+        theta,
+        sonar.frequency,
+        t + (band.isCrest ? 0 : 0.35),
+        band.isCrest ? 0 : 1
+      );
+      const px = sonar.x + Math.cos(theta) * rOut;
+      const py = sonar.y + Math.sin(theta) * rOut;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    for (let i = steps; i >= 0; i--) {
+      const theta = band.startAngle + (span * i) / steps;
+      const rIn = sampleHarmonicRippleRadius(
+        band.innerRadius,
+        theta,
+        sonar.frequency,
+        t + (band.isCrest ? 0.15 : 0.5),
+        band.isCrest ? 1 : 2
+      );
+      ctx.lineTo(sonar.x + Math.cos(theta) * rIn, sonar.y + Math.sin(theta) * rIn);
+    }
+    ctx.closePath();
+    ctx.clip();
+
+    // Radial lens refraction around the sonar emitter origin
+    ctx.globalAlpha = band.alpha;
+    ctx.translate(sonar.x, sonar.y);
+    ctx.scale(band.scaleFactor, band.scaleFactor);
+    ctx.translate(-sonar.x, -sonar.y);
+    ctx.drawImage(postCanvas, 0, 0, pw, ph, 0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+
+    // Subtle caustic chromatic shimmer along the leading distortion crest
+    if (band.isCrest) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.min(0.4, sonar.alpha * 0.35);
+      ctx.strokeStyle =
+        sonar.frequency === 'low'
+          ? 'rgba(253, 230, 138, 0.45)'
+          : sonar.frequency === 'high'
+            ? 'rgba(192, 132, 252, 0.45)'
+            : 'rgba(103, 232, 249, 0.45)';
+      ctx.lineWidth = 2.4;
+      traceHarmonicSonarArc(
+        ctx,
+        sonar.x,
+        sonar.y,
+        (band.innerRadius + band.outerRadius) * 0.5,
+        band.startAngle,
+        band.endAngle,
+        sonar.frequency,
+        t + 0.18,
+        isOmni,
+        0,
+        1
+      );
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
 function applyDepthPressurePostFx(
   ctx: CanvasRenderingContext2D,
   vp: ViewportTransform,
   pressure: DepthPressureState,
   t: number
 ): void {
-  const sourceCanvas = ctx.canvas;
-  const buffers =
-    sourceCanvas && sourceCanvas.width > 0 && sourceCanvas.height > 0
-      ? getPressurePostBuffers()
+  const captured =
+    pressure.barrelWarpPx > 0.12 || pressure.chromaticOffsetPx > 0.2
+      ? captureBasinFrameToPostCanvas(ctx, vp)
       : null;
 
-  if (buffers && (pressure.barrelWarpPx > 0.12 || pressure.chromaticOffsetPx > 0.2)) {
-    const dprX = sourceCanvas.width / Math.max(1, vp.canvasWidth);
-    const dprY = sourceCanvas.height / Math.max(1, vp.canvasHeight);
-    const sx = Math.max(0, Math.round(vp.offsetX * dprX));
-    const sy = Math.max(0, Math.round(vp.offsetY * dprY));
-    const sw = Math.min(sourceCanvas.width - sx, Math.round(WORLD_WIDTH * vp.scale * dprX));
-    const sh = Math.min(sourceCanvas.height - sy, Math.round(WORLD_HEIGHT * vp.scale * dprY));
-
-    if (sw > 16 && sh > 16) {
-      const { postCanvas, postCtx, redCanvas, redCtx, cyanCanvas, cyanCtx } = buffers;
-      const pw = postCanvas.width;
-      const ph = postCanvas.height;
-
-      // Capture current crisp basin frame
-      postCtx.globalCompositeOperation = 'source-over';
-      postCtx.clearRect(0, 0, pw, ph);
-      postCtx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, pw, ph);
+  if (captured) {
+    const { buffers, pw, ph } = captured;
+    const { postCanvas, redCanvas, redCtx, cyanCanvas, cyanCtx } = buffers;
+    if (pw > 16 && ph > 16) {
 
       // A. Hydrostatic underwater pressure wave refraction slices (keeps center ultra-legible, warps depth/perimeter)
       if (pressure.barrelWarpPx > 0.14) {
@@ -1746,7 +1856,8 @@ function traceHarmonicSonarArc(
   frequency: SonarFrequency,
   phase: number,
   isFullCircle: boolean,
-  radialOffset = 0
+  radialOffset = 0,
+  ringIndex = 0
 ): void {
   const span = Math.max(0.05, endA - startA);
   const steps = isFullCircle ? 108 : Math.max(32, Math.round(span * 52));
@@ -1755,7 +1866,7 @@ function traceHarmonicSonarArc(
     const theta = startA + (span * i) / steps;
     const r = Math.max(
       1,
-      sampleHarmonicRippleRadius(baseRadius, theta, frequency, phase) + radialOffset
+      sampleHarmonicRippleRadius(baseRadius, theta, frequency, phase, ringIndex) + radialOffset
     );
     const px = x + Math.cos(theta) * r;
     const py = y + Math.sin(theta) * r;
@@ -2153,7 +2264,9 @@ function drawSonarRadarRipples(
       ctx.arc(r.x, r.y, r.radius + 4, 0, Math.PI * 2);
       ctx.fill();
 
-      // Multi-pass additive luminous glow halo -> mid aura -> bright core
+      // Multi-pass additive luminous glow halo -> mid aura -> bright core with harmonic radial ripple distortion
+      const ringFreq: SonarFrequency =
+        r.tone === 'low' || r.tone === 'high' ? r.tone : 'wide';
       if (r.ringIndex >= 1) {
         ctx.setLineDash([14, 10]);
         ctx.lineDashOffset = -t * (38 + r.ringIndex * 14);
@@ -2161,28 +2274,24 @@ function drawSonarRadarRipples(
 
       ctx.strokeStyle = `rgba(${rgb.outer}, ${(0.24 * a * glow).toFixed(3)})`;
       ctx.lineWidth = r.lineWidth * 4.4;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+      traceHarmonicSonarArc(ctx, r.x, r.y, r.radius, 0, Math.PI * 2, ringFreq, t, true, 0, r.ringIndex);
       ctx.stroke();
 
       ctx.strokeStyle = `rgba(${rgb.mid}, ${(0.52 * a * glow).toFixed(3)})`;
       ctx.lineWidth = r.lineWidth * 2.0;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+      traceHarmonicSonarArc(ctx, r.x, r.y, r.radius, 0, Math.PI * 2, ringFreq, t, true, 0, r.ringIndex);
       ctx.stroke();
 
       ctx.strokeStyle = `rgba(${rgb.core}, ${(0.92 * a).toFixed(3)})`;
       ctx.lineWidth = r.lineWidth;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+      traceHarmonicSonarArc(ctx, r.x, r.y, r.radius, 0, Math.PI * 2, ringFreq, t, true, 0, r.ringIndex);
       ctx.stroke();
 
       // Subtle holographic chromatic ghost echo trailing just inside the ring
       if (r.radius > 20) {
-        ctx.strokeStyle = `rgba(${rgb.holoAlt}, ${(0.3 * a * glow).toFixed(3)})`;
-        ctx.lineWidth = Math.max(1, r.lineWidth * 0.72);
-        ctx.beginPath();
-        ctx.arc(r.x, r.y, r.radius - 3.2, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${rgb.holoAlt}, ${(0.34 * a * glow).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1, r.lineWidth * 0.76);
+        traceHarmonicSonarArc(ctx, r.x, r.y, r.radius, 0, Math.PI * 2, ringFreq, t + 0.22, true, -3.6, r.ringIndex + 1);
         ctx.stroke();
       }
 
@@ -2228,24 +2337,28 @@ function drawSonarRadarRipples(
       ctx.closePath();
       ctx.fill();
 
-      // 3-pass additive glowing ripple crest arc
+      // 3-pass additive glowing ripple crest arc with harmonic radial distortion
+      const sectorFreq: SonarFrequency =
+        r.tone === 'low' || r.tone === 'high' ? r.tone : 'wide';
       ctx.lineCap = 'round';
       ctx.strokeStyle = `rgba(${rgb.outer}, ${(0.3 * a * glow).toFixed(3)})`;
       ctx.lineWidth = r.lineWidth * 4.8;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, r.radius, startA, endA);
+      traceHarmonicSonarArc(ctx, r.x, r.y, r.radius, startA, endA, sectorFreq, t, false, 0, r.ringIndex);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(${rgb.holoAlt}, ${(0.34 * a * glow).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.2, r.lineWidth * 0.9);
+      traceHarmonicSonarArc(ctx, r.x, r.y, r.radius, startA, endA, sectorFreq, t + 0.18, false, -3.5, r.ringIndex + 1);
       ctx.stroke();
 
       ctx.strokeStyle = `rgba(${rgb.mid}, ${(0.62 * a * glow).toFixed(3)})`;
       ctx.lineWidth = r.lineWidth * 2.1;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, r.radius, startA, endA);
+      traceHarmonicSonarArc(ctx, r.x, r.y, r.radius, startA, endA, sectorFreq, t, false, 0, r.ringIndex);
       ctx.stroke();
 
       ctx.strokeStyle = `rgba(${rgb.core}, ${(0.96 * a).toFixed(3)})`;
       ctx.lineWidth = r.lineWidth;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, r.radius, startA, endA);
+      traceHarmonicSonarArc(ctx, r.x, r.y, r.radius, startA, endA, sectorFreq, t, false, 0, r.ringIndex);
       ctx.stroke();
 
       // Glowing corner energy nodes where the ripple crest kisses the cone edge beams
@@ -2318,6 +2431,76 @@ function drawSonarRadarRipples(
         }
         ctx.stroke();
       }
+      continue;
+    }
+
+    if (r.kind === 'hazard_flash') {
+      // High-contrast sonar echo flash animation on detected marine hazards
+      if (r.ringIndex === 0) {
+        const flashGrad = ctx.createRadialGradient(r.x, r.y, 1, r.x, r.y, r.radius);
+        flashGrad.addColorStop(0, `rgba(255, 250, 252, ${(0.92 * a).toFixed(3)})`);
+        flashGrad.addColorStop(0.28, `rgba(${rgb.mid}, ${(0.72 * a * glow).toFixed(3)})`);
+        flashGrad.addColorStop(0.62, `rgba(${rgb.outer}, ${(0.36 * a * glow).toFixed(3)})`);
+        flashGrad.addColorStop(1, `rgba(${rgb.outer}, 0)`);
+        ctx.fillStyle = flashGrad;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp inner strobe ring + rotating diamond lock-flash frame
+        ctx.strokeStyle = `rgba(255, 250, 252, ${(0.95 * a).toFixed(3)})`;
+        ctx.lineWidth = r.lineWidth * 0.9;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius * 0.68, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const rot = r.age * 3.4;
+        const dRad = r.radius * 0.88;
+        ctx.strokeStyle = `rgba(${rgb.mid}, ${(0.85 * a).toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const va = rot + (k * Math.PI) / 2;
+          const vx = r.x + Math.cos(va) * dRad;
+          const vy = r.y + Math.sin(va) * dRad;
+          if (k === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+        ctx.closePath();
+        ctx.stroke();
+
+        // 8 radiating warning flash rays
+        ctx.strokeStyle = `rgba(${rgb.core}, ${(0.88 * a).toFixed(3)})`;
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const fa = rot * 0.5 + (k * Math.PI) / 4;
+          const innerF = r.radius * 0.34;
+          const outerF = r.radius * (k % 2 === 0 ? 1.18 : 0.88);
+          ctx.moveTo(r.x + Math.cos(fa) * innerF, r.y + Math.sin(fa) * innerF);
+          ctx.lineTo(r.x + Math.cos(fa) * outerF, r.y + Math.sin(fa) * outerF);
+        }
+        ctx.stroke();
+      } else {
+        // Secondary chromatic hazard echo shockwave ring
+        ctx.strokeStyle = `rgba(${rgb.outer}, ${(0.34 * a * glow).toFixed(3)})`;
+        ctx.lineWidth = r.lineWidth * 3.6;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(${rgb.holoAlt}, ${(0.48 * a * glow).toFixed(3)})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, Math.max(4, r.radius - 3), 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(${rgb.core}, ${(0.95 * a).toFixed(3)})`;
+        ctx.lineWidth = r.lineWidth;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
   }
 
@@ -2375,6 +2558,9 @@ function drawHolographicEchoes(
     const rgb = getRadarToneRgb(e.tone);
     const a = e.alpha * e.flicker;
     const progress = Math.min(1, e.age / Math.max(0.05, e.duration));
+    const hazardFlash =
+      e.tone === 'hazard' && e.age < 0.45 ? Math.pow(1 - e.age / 0.45, 1.6) : 0;
+    const flashScale = 1 + hazardFlash * 0.14;
 
     // 1. Acoustic Return-Vector Tether Beam + Traveling Data Packet racing back to the submarine
     const tetherDur = 0.72;
@@ -2497,15 +2683,21 @@ function drawHolographicEchoes(
     traceHolographicShape(ctx, e, shift, 0, 1.02);
     ctx.stroke();
 
-    // 6. Primary Glowing Holographic Wireframe Silhouette (outer bloom + crisp bright core)
-    ctx.strokeStyle = `rgba(${rgb.mid}, ${(0.42 * a).toFixed(3)})`;
-    ctx.lineWidth = 4.6;
-    traceHolographicShape(ctx, e, 0, 0, 1);
+    // 6. Primary Glowing Holographic Wireframe Silhouette (outer bloom + crisp bright core + hazard impact flash)
+    if (hazardFlash > 0.02) {
+      ctx.fillStyle = `rgba(255, 196, 214, ${(0.38 * hazardFlash).toFixed(3)})`;
+      traceHolographicShape(ctx, e, 0, 0, flashScale);
+      ctx.fill();
+    }
+
+    ctx.strokeStyle = `rgba(${rgb.mid}, ${(Math.min(1, 0.42 + hazardFlash * 0.45) * a).toFixed(3)})`;
+    ctx.lineWidth = 4.6 + hazardFlash * 2.4;
+    traceHolographicShape(ctx, e, 0, 0, flashScale);
     ctx.stroke();
 
-    ctx.strokeStyle = `rgba(${rgb.core}, ${(0.95 * a).toFixed(3)})`;
-    ctx.lineWidth = 1.75;
-    traceHolographicShape(ctx, e, 0, 0, 1);
+    ctx.strokeStyle = `rgba(${rgb.core}, ${(Math.min(1, 0.95 + hazardFlash * 0.05) * a).toFixed(3)})`;
+    ctx.lineWidth = 1.75 + hazardFlash * 0.9;
+    traceHolographicShape(ctx, e, 0, 0, flashScale);
     ctx.stroke();
 
     if (e.shape === 'ring') {

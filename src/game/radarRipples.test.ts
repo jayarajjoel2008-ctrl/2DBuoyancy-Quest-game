@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeSonarDistortionBands,
   HolographicEcho,
   MAX_HOLOGRAPHIC_ECHOES,
   MAX_RADAR_RIPPLES,
   RadarRippleRing,
   sampleHarmonicRippleRadius,
+  spawnHazardEchoFlash,
   spawnHolographicEcho,
   spawnSonarContactEcho,
   spawnSonarRadarBurst,
@@ -290,4 +292,118 @@ test('stepWorld sonar pulse spawns deduplicated glowing holographic echoes for s
     world.sonarEchoHitIds.length,
     'Each swept entity should emit at most one holographic echo per sonar pulse'
   );
+});
+
+test('computeSonarDistortionBands produces radial crest and trough refraction bands for active sonar waves', () => {
+  const inactiveBands = computeSonarDistortionBands({
+    active: false,
+    x: 200,
+    y: 200,
+    radius: 180,
+    prevRadius: 170,
+    maxRadius: 760,
+    speed: 580,
+    alpha: 0.8,
+    frequency: 'wide',
+    angle: 0,
+    halfArc: Math.PI,
+    sweepPhase: 0.25,
+    hitsCount: 0,
+  });
+  assert.equal(inactiveBands.length, 0);
+
+  const omniBands = computeSonarDistortionBands({
+    active: true,
+    x: 300,
+    y: 250,
+    radius: 160,
+    prevRadius: 150,
+    maxRadius: 760,
+    speed: 580,
+    alpha: 0.85,
+    frequency: 'wide',
+    angle: 0,
+    halfArc: Math.PI,
+    sweepPhase: 0.21,
+    hitsCount: 0,
+  });
+  assert.equal(omniBands.length, 2, 'Active sonar beyond 54px should emit crest + trough distortion bands');
+  assert.ok(omniBands[0].isCrest && omniBands[0].scaleFactor > 1, 'Lead band should expand radially');
+  assert.ok(!omniBands[1].isCrest && omniBands[1].scaleFactor < 1, 'Trailing band should counter-refract');
+  assert.equal(omniBands[0].startAngle, 0);
+  assert.equal(omniBands[0].endAngle, Math.PI * 2);
+
+  const dirBands = computeSonarDistortionBands({
+    active: true,
+    x: 300,
+    y: 250,
+    radius: 220,
+    prevRadius: 210,
+    maxRadius: 820,
+    speed: 640,
+    alpha: 0.7,
+    frequency: 'low',
+    angle: 0.5,
+    halfArc: 0.56,
+    sweepPhase: 0.27,
+    hitsCount: 0,
+  });
+  assert.equal(dirBands.length, 2);
+  assert.ok(Math.abs(dirBands[0].startAngle - (0.5 - 0.56)) < 1e-6);
+  assert.ok(Math.abs(dirBands[0].endAngle - (0.5 + 0.56)) < 1e-6);
+});
+
+test('spawnHazardEchoFlash spawns staggered primary and shockwave hazard_flash rings and stepWorld emits them on swept hazards', async () => {
+  const ripples: RadarRippleRing[] = [];
+  spawnHazardEchoFlash(ripples, 420, 280, 20, true);
+  assert.equal(ripples.length, 2);
+  assert.ok(ripples.every((r) => r.kind === 'hazard_flash' && r.tone === 'hazard'));
+  assert.equal(ripples[0].delay, 0);
+  assert.ok(ripples[1].delay > 0);
+  assert.ok(ripples[1].maxRadius > ripples[0].maxRadius);
+
+  const { createWorld, stepWorld } = await import('./physics');
+  const world = createWorld(0);
+
+  stepWorld(
+    world,
+    {
+      inflate: false,
+      flood: false,
+      trimLeft: false,
+      trimRight: false,
+      neutralize: false,
+      switchPodPressed: false,
+      selectSlot: 0,
+      sonarPressed: true,
+      sonarFrequency: 'wide',
+      sonarAimAngle: 0,
+    },
+    1 / 60
+  );
+
+  let sawHazardFlash = false;
+  for (let i = 0; i < 95; i++) {
+    stepWorld(
+      world,
+      {
+        inflate: false,
+        flood: false,
+        trimLeft: false,
+        trimRight: false,
+        neutralize: false,
+        switchPodPressed: false,
+        selectSlot: 0,
+        sonarPressed: false,
+        sonarFrequency: 'wide',
+        sonarAimAngle: 0,
+      },
+      1 / 60
+    );
+    if (world.radarRipples.some((r) => r.kind === 'hazard_flash')) {
+      sawHazardFlash = true;
+    }
+  }
+
+  assert.equal(sawHazardFlash, true, 'Sonar sweep across marine hazards should emit hazard_flash echo animations');
 });

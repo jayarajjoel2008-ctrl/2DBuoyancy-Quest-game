@@ -1,6 +1,11 @@
-import { BeaconFrequency, SonarFrequency } from './types';
+import { BeaconFrequency, SonarFrequency, SonarPulseState } from './types';
 
-export type RadarRippleKind = 'radar_ring' | 'directional_ripple' | 'origin_flash' | 'contact_echo';
+export type RadarRippleKind =
+  | 'radar_ring'
+  | 'directional_ripple'
+  | 'origin_flash'
+  | 'contact_echo'
+  | 'hazard_flash';
 
 export type RadarRippleTone =
   | 'wide'
@@ -59,7 +64,7 @@ export interface RadarRippleRing {
   glowStrength: number; // 0..1 multiplier for additive halo intensity
 }
 
-export const MAX_RADAR_RIPPLES = 48;
+export const MAX_RADAR_RIPPLES = 64;
 export const MAX_HOLOGRAPHIC_ECHOES = 36;
 
 let nextRippleId = 1;
@@ -68,6 +73,67 @@ function allocRippleId(): number {
   const id = nextRippleId;
   nextRippleId += 1;
   return id;
+}
+
+export interface SonarDistortionBand {
+  innerRadius: number;
+  outerRadius: number;
+  scaleFactor: number;
+  alpha: number;
+  startAngle: number;
+  endAngle: number;
+  isCrest: boolean;
+}
+
+/**
+ * Computes concentric radial optical refraction bands riding along the active
+ * sonar wavefront for real-time canvas radial ripple distortion.
+ */
+export function computeSonarDistortionBands(sonar: SonarPulseState): SonarDistortionBand[] {
+  if (!sonar.active || sonar.radius <= 18 || sonar.alpha <= 0.02) {
+    return [];
+  }
+
+  const isOmni = sonar.halfArc >= Math.PI - 0.01 || sonar.frequency === 'wide';
+  const startAngle = isOmni ? 0 : sonar.angle - sonar.halfArc;
+  const endAngle = isOmni ? Math.PI * 2 : sonar.angle + sonar.halfArc;
+  const ampScale = sonar.frequency === 'low' ? 1.15 : sonar.frequency === 'high' ? 0.92 : 1.0;
+
+  const bands: SonarDistortionBand[] = [];
+
+  // Primary expanding refraction crest right at the leading wavefront
+  const outerR1 = sonar.radius + 4;
+  const innerR1 = Math.max(8, sonar.radius - 32);
+  if (outerR1 > innerR1 + 4) {
+    bands.push({
+      innerRadius: innerR1,
+      outerRadius: outerR1,
+      scaleFactor: 1 + 0.024 * ampScale * sonar.alpha,
+      alpha: Math.min(0.92, 0.78 * sonar.alpha + 0.14),
+      startAngle,
+      endAngle,
+      isCrest: true,
+    });
+  }
+
+  // Secondary counter-refraction trough trailing behind the primary wavefront
+  if (sonar.radius > 54) {
+    const outerR2 = Math.max(12, sonar.radius - 34);
+    const innerR2 = Math.max(8, sonar.radius - 68);
+    if (outerR2 > innerR2 + 4) {
+      bands.push({
+        innerRadius: innerR2,
+        outerRadius: outerR2,
+        scaleFactor: 1 - 0.016 * ampScale * sonar.alpha,
+        alpha: Math.min(0.75, 0.58 * sonar.alpha),
+        startAngle,
+        endAngle,
+        isCrest: false,
+      });
+    }
+  }
+
+  return bands;
 }
 
 /**
@@ -79,14 +145,17 @@ export function sampleHarmonicRippleRadius(
   baseRadius: number,
   theta: number,
   frequency: SonarFrequency,
-  phase: number
+  phase: number,
+  ringIndex = 0
 ): number {
   if (baseRadius <= 4) return Math.max(0, baseRadius);
   const scale = Math.min(1, baseRadius / 120);
   const lobes = frequency === 'high' ? 18 : frequency === 'low' ? 6 : 10;
-  const amp = (frequency === 'high' ? 3.8 : frequency === 'low' ? 6.4 : 4.8) * scale;
-  const primary = Math.sin(theta * lobes + phase * 6.5);
-  const overtone = Math.sin(theta * (lobes * 2) - phase * 10.5) * 0.34;
+  const ringDamp = ringIndex === 0 ? 1 : ringIndex === 1 ? 0.82 : 0.66;
+  const amp = (frequency === 'high' ? 3.8 : frequency === 'low' ? 6.4 : 4.8) * scale * ringDamp;
+  const phaseShift = ringIndex * 1.15;
+  const primary = Math.sin(theta * lobes + phase * 6.5 + phaseShift);
+  const overtone = Math.sin(theta * (lobes * 2) - phase * 10.5 - phaseShift * 0.7) * 0.34;
   return Math.max(1, baseRadius + (primary + overtone) * amp);
 }
 
@@ -297,6 +366,69 @@ export function spawnSonarContactEcho(
 }
 
 /**
+ * Spawns a high-contrast sonar echo flash animation (core impact strobe bloom +
+ * expanding warning shockwave ring) on a detected marine hazard such as a mine,
+ * thermal vent, or spike strip.
+ */
+export function spawnHazardEchoFlash(
+  ripples: RadarRippleRing[],
+  x: number,
+  y: number,
+  hazardRadius = 22,
+  isHiddenHazard = false
+): void {
+  const baseR = Math.max(14, hazardRadius);
+  const primaryMaxR = baseR * (isHiddenHazard ? 2.6 : 2.25);
+  const secondaryMaxR = baseR * (isHiddenHazard ? 3.15 : 2.75);
+
+  // 1. Immediate luminous hazard impact strobe & flare burst
+  ripples.push({
+    id: allocRippleId(),
+    kind: 'hazard_flash',
+    tone: 'hazard',
+    x,
+    y,
+    radius: baseR * 0.45,
+    startRadius: baseR * 0.45,
+    maxRadius: primaryMaxR,
+    speed: primaryMaxR / 0.48,
+    delay: 0,
+    age: 0,
+    duration: 0.48,
+    alpha: 1,
+    angle: 0,
+    halfArc: Math.PI,
+    ringIndex: 0,
+    lineWidth: isHiddenHazard ? 3.2 : 2.6,
+    glowStrength: isHiddenHazard ? 1.0 : 0.84,
+  });
+
+  // 2. Staggered secondary chromatic warning shockwave ring
+  ripples.push({
+    id: allocRippleId(),
+    kind: 'hazard_flash',
+    tone: 'hazard',
+    x,
+    y,
+    radius: baseR * 0.55,
+    startRadius: baseR * 0.55,
+    maxRadius: secondaryMaxR,
+    speed: secondaryMaxR / 0.56,
+    delay: 0.065,
+    age: 0,
+    duration: 0.56,
+    alpha: 0,
+    angle: Math.PI * 0.25,
+    halfArc: Math.PI,
+    ringIndex: 1,
+    lineWidth: 2.0,
+    glowStrength: isHiddenHazard ? 0.88 : 0.72,
+  });
+
+  trimRadarRipples(ripples);
+}
+
+/**
  * Spawns a glowing holographic echo projection when an active sonar pulse sweeps
  * over a submerged object, hazard, cache, beacon, or structural fixture.
  */
@@ -415,9 +547,12 @@ export function stepRadarRipples(ripples: RadarRippleRing[], dt: number): void {
         : 1 - Math.pow(1 - progress, 1.85);
     r.radius = r.startRadius + (r.maxRadius - r.startRadius) * eased;
 
-    // Quick fade-in over first 6% of life, graceful glowing decay toward max radius
-    const fadeIn = Math.min(1, progress / 0.06);
-    const fadeOut = Math.pow(1 - progress, r.kind === 'origin_flash' ? 1.8 : 1.35);
+    // Quick fade-in over first 6% of life (snappier 4% for flashes), graceful glowing decay toward max radius
+    const fadeIn = Math.min(1, progress / (r.kind === 'hazard_flash' ? 0.04 : 0.06));
+    const fadeOut = Math.pow(
+      1 - progress,
+      r.kind === 'origin_flash' ? 1.8 : r.kind === 'hazard_flash' ? 1.55 : 1.35
+    );
     r.alpha = fadeIn * fadeOut;
 
     ripples[writeIdx++] = r;

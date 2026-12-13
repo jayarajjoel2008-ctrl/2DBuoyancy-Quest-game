@@ -18,6 +18,7 @@ import {
 } from './types';
 import { getUpgradeModifiers, sanitizeUpgrades } from './upgrades';
 import {
+  spawnHazardEchoFlash,
   spawnHolographicEcho,
   spawnSonarContactEcho,
   spawnSonarRadarBurst,
@@ -829,6 +830,13 @@ export function stepWorld(
           });
         }
         if (markEchoHit(`mine:${mine.id}`)) {
+          spawnHazardEchoFlash(
+            world.radarRipples,
+            mine.x,
+            mine.y,
+            Math.max(18, mine.radius + 4),
+            Boolean(mine.hidden)
+          );
           spawnHolographicEcho(world.holographicEchoes, {
             x: mine.x,
             y: mine.y,
@@ -870,6 +878,13 @@ export function stepWorld(
           });
         }
         if (markEchoHit(`vent:${vent.id}`)) {
+          spawnHazardEchoFlash(
+            world.radarRipples,
+            vent.x,
+            vy,
+            Math.max(22, vent.width * 0.7),
+            Boolean(vent.hidden)
+          );
           spawnHolographicEcho(world.holographicEchoes, {
             x: vent.x,
             y: vy,
@@ -908,6 +923,13 @@ export function stepWorld(
           });
         }
         if (markEchoHit(`spike:${sp.id}`)) {
+          spawnHazardEchoFlash(
+            world.radarRipples,
+            cx,
+            cy,
+            Math.max(20, Math.min(sp.w, sp.h) * 0.65),
+            Boolean(sp.hidden)
+          );
           spawnHolographicEcho(world.holographicEchoes, {
             x: cx,
             y: cy,
