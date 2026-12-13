@@ -1,0 +1,6 @@
+{
+  "name": "Buoyancy Quest",
+  "description": "A hard 2D physics puzzle-action game where you accurately adjust buoyancy to navigate salvage capsules through water currents, hazards, environmental switches, and strict air reserves.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
