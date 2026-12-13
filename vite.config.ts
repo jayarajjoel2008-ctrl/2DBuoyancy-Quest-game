@@ -6,12 +6,13 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    base: './',
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Copies src/assets into dist/ so relative URLs like
+      // "./src/assets/images/..." (e.g. generate_image output) still resolve
+      // in standalone static builds. Do not remove.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -27,7 +28,32 @@ export default defineConfig(() => {
           }
         },
       },
+      // Emits classic defer <script> tags without crossorigin/module so dist/index.html
+      // works both on static HTTP hosts and when opened directly via file://.
+      {
+        name: 'standalone-classic-html',
+        apply: 'build' as const,
+        transformIndexHtml: {
+          order: 'post' as const,
+          handler(html: string): string {
+            return html
+              .replace(/<script\s+type="module"\s+crossorigin\s+src="([^"]+)"><\/script>/g, '<script defer src="$1"></script>')
+              .replace(/<link\s+rel="stylesheet"\s+crossorigin\s+href="([^"]+)">/g, '<link rel="stylesheet" href="$1">');
+          },
+        },
+      },
     ],
+    build: {
+      cssCodeSplit: false,
+      rolldownOptions: {
+        output: {
+          format: 'iife' as const,
+          name: 'BuoyancyQuest',
+          entryFileNames: 'assets/app.js',
+          assetFileNames: 'assets/[name][extname]',
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
