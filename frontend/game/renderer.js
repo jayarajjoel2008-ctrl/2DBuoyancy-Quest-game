@@ -121,6 +121,90 @@ function drawAtmosphericDepth(ctx, world, waterY, t, pressure) {
     }
     ctx.restore();
 }
+function drawWaterCaustics(ctx, world, waterY, t, pressure) {
+    const zones = world.level.waterZones ?? [
+        { x: 0, y: waterY, w: WORLD_WIDTH, h: WORLD_HEIGHT - waterY, density: 1 },
+    ];
+    const pressureDim = Math.max(0.28, 1 - (pressure?.pressureIntensity ?? 0) * 0.62);
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    for (const zone of zones) {
+        if (zone.w <= 0 || zone.h <= 0)
+            continue;
+        const color = zone.density < 0.88
+            ? '173, 235, 255'
+            : zone.density > 1.08
+                ? '117, 255, 220'
+                : '164, 232, 247';
+        const shimmer = 0.72 + Math.sin(t * 1.35 + zone.x * 0.012) * 0.28;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(zone.x, zone.y, zone.w, zone.h);
+        ctx.clip();
+        ctx.lineCap = 'round';
+        for (let row = 0; row < 5; row++) {
+            const baseY = zone.y + zone.h * (0.12 + row * 0.18);
+            ctx.strokeStyle = `rgba(${color}, ${(0.105 * pressureDim * shimmer).toFixed(3)})`;
+            ctx.lineWidth = row % 2 === 0 ? 1.4 : 0.9;
+            ctx.beginPath();
+            for (let x = 0; x <= zone.w; x += 24) {
+                const y = baseY +
+                    Math.sin(x * 0.018 + t * 0.72 + row * 1.7) * 3.2 +
+                    Math.sin(x * 0.043 - t * 0.46 + row) * 1.45;
+                if (x === 0)
+                    ctx.moveTo(zone.x + x, y);
+                else
+                    ctx.lineTo(zone.x + x, y);
+            }
+            ctx.stroke();
+        }
+        for (let column = 0; column < 6; column++) {
+            const baseX = zone.x + zone.w * ((column + 0.5) / 6);
+            ctx.strokeStyle = `rgba(${color}, ${(0.067 * pressureDim * shimmer).toFixed(3)})`;
+            ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            for (let y = 0; y <= zone.h; y += 22) {
+                const x = baseX +
+                    Math.sin(y * 0.022 - t * 0.61 + column * 1.3) * 3.6 +
+                    Math.sin(y * 0.047 + t * 0.38 + column) * 1.25;
+                if (y === 0)
+                    ctx.moveTo(x, zone.y + y);
+                else
+                    ctx.lineTo(x, zone.y + y);
+            }
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+    ctx.restore();
+}
+function drawCapsuleShadow(ctx, cap, world, t, pressure) {
+    const zones = world.level.waterZones;
+    const submerged = zones
+        ? zones.some((zone) => cap.x >= zone.x &&
+            cap.x <= zone.x + zone.w &&
+            cap.y >= zone.y &&
+            cap.y <= zone.y + zone.h)
+        : cap.y >= world.level.waterSurfaceY;
+    if (!submerged)
+        return;
+    const depth = Math.max(0, cap.y - world.level.waterSurfaceY);
+    const light = Math.max(0.3, 1 - (pressure?.pressureIntensity ?? 0) * 0.58);
+    const radiusX = cap.radius * (1.7 + Math.min(0.35, depth / WORLD_HEIGHT));
+    const radiusY = Math.max(4, cap.radius * 0.48);
+    const x = cap.x + 12 + Math.sin(t * 0.42 + cap.x * 0.01) * 4;
+    const y = cap.y + cap.radius + 11 + Math.min(10, depth * 0.025);
+    const shadow = ctx.createRadialGradient(x, y, 1, x, y, radiusX);
+    shadow.addColorStop(0, `rgba(1, 8, 14, ${(0.24 * light).toFixed(3)})`);
+    shadow.addColorStop(0.55, `rgba(2, 12, 18, ${(0.12 * light).toFixed(3)})`);
+    shadow.addColorStop(1, 'rgba(2, 12, 18, 0)');
+    ctx.save();
+    ctx.fillStyle = shadow;
+    ctx.beginPath();
+    ctx.ellipse(x, y, radiusX, radiusY, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+}
 export function renderGame(ctx, world, particles, vp, isTitleMode, pressure) {
     const { canvasWidth, canvasHeight, scale, offsetX, offsetY } = vp;
     const t = world.elapsed;
@@ -211,6 +295,7 @@ export function renderGame(ctx, world, particles, vp, isTitleMode, pressure) {
         }
     }
     drawAtmosphericDepth(ctx, world, waterY, t, pressure);
+    drawWaterCaustics(ctx, world, waterY, t, pressure);
     // 5. Architectural depth elevation markings on back wall
     drawDepthScale(ctx, waterY);
     // 6. Diegetic stencil guides on backwall (hidden on title screen for clean composition)
@@ -358,6 +443,9 @@ export function renderGame(ctx, world, particles, vp, isTitleMode, pressure) {
     const shieldRechargeRatio = world.maxShield > 0 && world.shield < world.maxShield && world.shieldRechargeInterval > 0
         ? Math.max(0, Math.min(1, world.shieldRechargeTimer / world.shieldRechargeInterval))
         : 0;
+    for (const capsule of world.capsules) {
+        drawCapsuleShadow(ctx, capsule, world, t, pressure);
+    }
     for (let i = 0; i < world.capsules.length; i++) {
         if (i === world.activeCapsuleIndex)
             continue;
