@@ -100,6 +100,12 @@ export function HudOverlay({
       : hud.pressureZone === 'twilight'
         ? palette.textWarning
         : palette.textAccent;
+  const pressureWarning =
+    hud.pressureZone === 'abyssal'
+      ? 'critical'
+      : hud.pressureZone === 'twilight'
+        ? 'warning'
+        : 'none';
   const stageRecord = hud.records[hud.levelNumber];
   const isHard = hud.difficulty === 'hard';
   const effectivePurgeMode = resolveEmergencyPurgeMode(
@@ -703,6 +709,8 @@ export function HudOverlay({
           <div
             className="hidden md:flex flex-col min-w-[100px] shrink-0"
             data-testid="hud-pressure-gauge"
+            data-pressure-warning={pressureWarning}
+            aria-label={`Depth ${Math.round(hud.depthMeters)} meters, pressure ${hud.pressureAtm.toFixed(1)} atmospheres`}
             title={`Hydrostatic Pressure: ${hud.pressureAtm.toFixed(2)} ATM (${hud.pressureZone.toUpperCase()})`}
           >
             <div className="flex items-baseline justify-between gap-2">
@@ -720,14 +728,14 @@ export function HudOverlay({
               </span>
             </div>
             <div
-              className="relative h-2 w-full rounded-sm border mt-1 overflow-hidden"
+              className="depth-gauge-track relative h-2 w-full rounded-sm border mt-1 overflow-hidden"
               style={{
                 backgroundColor: palette.barTrackBg,
                 borderColor: palette.barTrackBorder,
               }}
             >
               <div
-                className="h-full transition-all duration-150"
+                className="depth-gauge-liquid h-full"
                 style={{
                   width: `${pressurePercent}%`,
                   backgroundColor: pressureColor,

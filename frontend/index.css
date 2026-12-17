@@ -47,6 +47,96 @@
   );
 }
 
+.depth-gauge-track {
+  isolation: isolate;
+}
+
+.depth-gauge-liquid {
+  position: relative;
+  overflow: hidden;
+  background-image: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.28),
+    transparent 48%,
+    rgba(0, 0, 0, 0.2)
+  );
+  transition:
+    width 480ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 260ms ease;
+}
+
+.depth-gauge-liquid::before {
+  position: absolute;
+  top: -5px;
+  left: -40%;
+  width: 180%;
+  height: 12px;
+  border-radius: 45%;
+  background: rgba(235, 252, 255, 0.38);
+  content: '';
+  animation: depth-gauge-wave 2.8s ease-in-out infinite;
+}
+
+.depth-gauge-liquid::after {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    112deg,
+    transparent 0 8px,
+    rgba(255, 255, 255, 0.16) 8px 10px,
+    transparent 10px 17px
+  );
+  content: '';
+  animation: depth-gauge-current 3.2s linear infinite;
+}
+
+[data-pressure-warning='warning'] .depth-gauge-track {
+  animation: depth-gauge-warning-pulse 1.25s ease-in-out infinite;
+}
+
+[data-pressure-warning='critical'] .depth-gauge-track {
+  animation: depth-gauge-critical-pulse 0.78s ease-in-out infinite;
+}
+
+@keyframes depth-gauge-wave {
+  0%,
+  100% {
+    transform: translateX(-3%) translateY(0) rotate(-1deg);
+  }
+  50% {
+    transform: translateX(5%) translateY(1px) rotate(1deg);
+  }
+}
+
+@keyframes depth-gauge-current {
+  from {
+    transform: translateX(-18%);
+  }
+  to {
+    transform: translateX(18%);
+  }
+}
+
+@keyframes depth-gauge-warning-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+  }
+  50% {
+    box-shadow: 0 0 9px 1px rgba(245, 158, 11, 0.55);
+  }
+}
+
+@keyframes depth-gauge-critical-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(239, 71, 111, 0);
+  }
+  50% {
+    box-shadow: 0 0 12px 2px rgba(239, 71, 111, 0.72);
+  }
+}
+
 @keyframes badge-aura-pulse {
   0%,
   100% {
@@ -181,5 +271,13 @@
 
   .badge-holo-card {
     transform: none !important;
+  }
+
+  .depth-gauge-liquid,
+  .depth-gauge-liquid::before,
+  .depth-gauge-liquid::after,
+  [data-pressure-warning] .depth-gauge-track {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
   }
 }
