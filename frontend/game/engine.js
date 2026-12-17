@@ -24,7 +24,6 @@ export class GameEngine {
     progress;
     vp;
     rafId = null;
-    frameTimerId = null;
     lastTimestamp = 0;
     hudEmitAccum = 0;
     bubbleSpawnAccum = 0;
@@ -108,10 +107,6 @@ export class GameEngine {
         if (this.rafId !== null) {
             cancelAnimationFrame(this.rafId);
             this.rafId = null;
-        }
-        if (this.frameTimerId !== null) {
-            window.clearTimeout(this.frameTimerId);
-            this.frameTimerId = null;
         }
         this.resizeObserver?.disconnect();
         window.removeEventListener('keydown', this.handleKeyDown);
@@ -688,18 +683,8 @@ export class GameEngine {
         const pressure = this.computeCurrentPressureState();
         this.latestPressure = pressure;
         soundEngine.updateAmbient(dt, this.buildAmbientTelemetry(pressure));
-        const renderStart = performance.now();
         renderGame(this.ctx, this.world, this.particles, this.vp, this.phase === 'title', pressure);
-        const renderElapsed = performance.now() - renderStart;
-        if (renderElapsed > 10) {
-            this.frameTimerId = window.setTimeout(() => {
-                this.frameTimerId = null;
-                this.rafId = requestAnimationFrame(this.loop);
-            }, 24);
-        }
-        else {
-            this.rafId = requestAnimationFrame(this.loop);
-        }
+        this.rafId = requestAnimationFrame(this.loop);
     };
     setPressureFxIntensity(intensity) {
         this.pressureFxIntensity = Math.max(0, Math.min(1, Number.isFinite(intensity) ? intensity : 0.85));

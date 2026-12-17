@@ -2,6 +2,30 @@ import { getCurrentState, getGateRect, getSonarBandSpec } from './physics.js';
 import { computeImpactChromaticPulse, } from './pressureFx.js';
 import { computeSonarDistortionBands, sampleHarmonicRippleRadius, } from './radarRipples.js';
 import { WORLD_HEIGHT, WORLD_WIDTH, } from './types.js';
+const DEPTH_TINTS = [
+    [107, 214, 230],
+    [112, 195, 247],
+    [113, 226, 194],
+    [148, 193, 244],
+    [174, 193, 226],
+    [101, 190, 216],
+    [127, 210, 232],
+    [139, 179, 226],
+    [98, 181, 219],
+    [170, 190, 229],
+];
+const AMBIENT_MOTES = Array.from({ length: 76 }, (_, index) => {
+    const seed = index + 1;
+    const fraction = (value) => value - Math.floor(value);
+    return {
+        x: fraction(Math.sin(seed * 127.1) * 43758.5453) * WORLD_WIDTH,
+        depth: fraction(Math.sin(seed * 311.7) * 24634.6345),
+        speed: 2 + fraction(Math.sin(seed * 74.7) * 12515.873) * 8,
+        phase: fraction(Math.sin(seed * 19.3) * 7391.331) * Math.PI * 2,
+        radius: 0.55 + fraction(Math.sin(seed * 51.9) * 9571.221) * 1.65,
+    };
+});
+
 export function computeViewportTransform(canvasWidth, canvasHeight) {
     const safeW = Math.max(1, canvasWidth);
     const safeH = Math.max(1, canvasHeight);
@@ -9,6 +33,93 @@ export function computeViewportTransform(canvasWidth, canvasHeight) {
     const offsetX = (safeW - WORLD_WIDTH * scale) * 0.5;
     const offsetY = (safeH - WORLD_HEIGHT * scale) * 0.5;
     return { scale, offsetX, offsetY, canvasWidth: safeW, canvasHeight: safeH };
+}
+function drawAtmosphericDepth(ctx, world, waterY, t, pressure) {
+    const zones = world.level.waterZones;
+    if (zones && zones.length === 0)
+        return;
+    const levelNumber = Math.max(1, Number(world.level.levelNumber) || 1);
+    const palette = pressure?.pressureZone === 'abyssal'
+        ? [122, 172, 224]
+        : DEPTH_TINTS[(levelNumber - 1) % DEPTH_TINTS.length];
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    if (zones) {
+        ctx.beginPath();
+        for (const zone of zones) {
+            ctx.rect(zone.x, zone.y, zone.w, zone.h);
+        }
+        ctx.clip();
+    }
+    if (!zones) {
+        const depthRatio = Math.max(0, Math.min(1, pressure?.pressureIntensity ?? 0));
+        for (let i = 0; i < 3; i++) {
+            const x = 170 + i * 430 + Math.sin(t * (0.13 + i * 0.025) + i) * 34;
+            const width = 72 + i * 16;
+            const beam = ctx.createLinearGradient(x, waterY, x + 110, WORLD_HEIGHT);
+            beam.addColorStop(0, `rgba(${palette.join(',')}, ${(0.045 - depthRatio * 0.014).toFixed(3)})`);
+            beam.addColorStop(0.55, `rgba(${palette.join(',')}, ${(0.018 - depthRatio * 0.006).toFixed(3)})`);
+            beam.addColorStop(1, `rgba(${palette.join(',')}, 0)`);
+            ctx.fillStyle = beam;
+            ctx.beginPath();
+            ctx.moveTo(x - width * 0.5, waterY + 2);
+            ctx.lineTo(x + width * 0.5, waterY + 2);
+            ctx.lineTo(x + 150 + width, WORLD_HEIGHT);
+            ctx.lineTo(x + 150 - width, WORLD_HEIGHT);
+            ctx.closePath();
+            ctx.fill();
+        }
+    }
+    for (let i = 0; i < AMBIENT_MOTES.length; i++) {
+        const mote = AMBIENT_MOTES[i];
+        let x;
+        let y;
+        if (zones) {
+            const zone = zones[i % zones.length];
+            const u = ((mote.x / WORLD_WIDTH + t * mote.speed * 0.0015) % 1 + 1) % 1;
+            x = zone.x + u * zone.w;
+            y = zone.y + mote.depth * zone.h + Math.sin(t * 0.24 + mote.phase) * Math.min(9, zone.h * 0.025);
+        }
+        else {
+            x = ((mote.x + t * mote.speed + Math.sin(t * 0.31 + mote.phase) * 14) % WORLD_WIDTH + WORLD_WIDTH) % WORLD_WIDTH;
+            y = waterY + 8 + mote.depth * Math.max(8, WORLD_HEIGHT - waterY - 16);
+        }
+        const depthRatio = zones ? mote.depth : (y - waterY) / Math.max(1, WORLD_HEIGHT - waterY);
+        const alpha = (0.055 + mote.radius * 0.018) * (1 - depthRatio * 0.38);
+        const radius = mote.radius * (0.72 + depthRatio * 0.42);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = `rgb(${palette.join(',')})`;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fill();
+        if (mote.radius > 1.65) {
+            ctx.globalAlpha = alpha * 0.7;
+            ctx.strokeStyle = `rgb(${palette.join(',')})`;
+            ctx.lineWidth = Math.max(0.6, radius * 0.45);
+            ctx.beginPath();
+            ctx.moveTo(x - radius * 2.4, y + radius * 0.9);
+            ctx.lineTo(x + radius * 1.5, y - radius * 0.8);
+            ctx.stroke();
+        }
+    }
+    if (!zones) {
+        for (let band = 0; band < 5; band++) {
+            const y = waterY + 18 + band * 23;
+            ctx.globalAlpha = 0.12 - band * 0.014;
+            ctx.strokeStyle = `rgb(${palette.join(',')})`;
+            ctx.lineWidth = band === 0 ? 2 : 1;
+            ctx.beginPath();
+            for (let x = 0; x <= WORLD_WIDTH; x += 32) {
+                const waveY = y + Math.sin(x * 0.021 + t * (1.1 + band * 0.08) + band) * (2 + band * 0.4);
+                if (x === 0)
+                    ctx.moveTo(x, waveY);
+                else
+                    ctx.lineTo(x, waveY);
+            }
+            ctx.stroke();
+        }
+    }
+    ctx.restore();
 }
 export function renderGame(ctx, world, particles, vp, isTitleMode, pressure) {
     const { canvasWidth, canvasHeight, scale, offsetX, offsetY } = vp;
@@ -99,6 +210,7 @@ export function renderGame(ctx, world, particles, vp, isTitleMode, pressure) {
             ctx.fill();
         }
     }
+    drawAtmosphericDepth(ctx, world, waterY, t, pressure);
     // 5. Architectural depth elevation markings on back wall
     drawDepthScale(ctx, waterY);
     // 6. Diegetic stencil guides on backwall (hidden on title screen for clean composition)
