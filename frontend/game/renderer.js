@@ -370,6 +370,9 @@ export function renderGame(ctx, world, particles, vp, isTitleMode, pressure) {
         }
         drawCapsule(ctx, activeCap, true, isTitleMode, t, world.upgrades.hullPlating, world.shield, world.maxShield, shieldRechargeRatio, world.emergencyAscentTimer);
     }
+    for (const breach of world.hullBreaches ?? []) {
+        drawHullBreach(ctx, breach, t);
+    }
     // 17. Animated Water Surface Line & Shimmer (global surface on campaign levels)
     if (!customZones) {
         drawWaterSurface(ctx, waterY, t);
@@ -2648,6 +2651,71 @@ function drawCapsule(ctx, cap, isActive, isTitleMode, t, hullPlatingTier = 0, sh
         ctx.beginPath();
         ctx.arc(0, 0, r + 5, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * shieldRechargeRatio);
         ctx.stroke();
+    }
+    ctx.restore();
+}
+function drawHullBreach(ctx, breach, t) {
+    const pulse = 0.55 + Math.sin(t * 7 + breach.id) * 0.2;
+    ctx.save();
+    ctx.translate(breach.x, breach.y);
+    if (breach.sealed) {
+        ctx.rotate((breach.id % 5) * 0.31);
+        ctx.fillStyle = '#243A46';
+        ctx.fillRect(-10, -5, 20, 10);
+        ctx.strokeStyle = '#79DDBE';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-9, -4, 18, 8);
+        ctx.fillStyle = '#D6B66C';
+        for (const x of [-7, 7]) {
+            ctx.beginPath();
+            ctx.arc(x, 0, 1.2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.restore();
+        return;
+    }
+    const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, 17);
+    glow.addColorStop(0, `rgba(255, 115, 74, ${(breach.leaking ? 0.28 : 0.12) * pulse})`);
+    glow.addColorStop(1, 'rgba(255, 115, 74, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#07121A';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = breach.sealing ? '#FFD166' : breach.leaking ? '#A8F0FF' : '#E5A135';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, 6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(242, 183, 133, 0.72)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-3, -3);
+    ctx.lineTo(-8, -8);
+    ctx.moveTo(3, -3);
+    ctx.lineTo(8, -8);
+    ctx.moveTo(-3, 3);
+    ctx.lineTo(-8, 8);
+    ctx.moveTo(3, 3);
+    ctx.lineTo(8, 8);
+    ctx.stroke();
+    if (breach.sealing) {
+        const progress = Math.max(0, Math.min(1, breach.sealProgress));
+        ctx.fillStyle = `rgba(83, 117, 132, ${0.35 + progress * 0.6})`;
+        ctx.fillRect(-8 * progress, -4 * progress, 16 * progress, 8 * progress);
+        ctx.strokeStyle = '#DDF8FF';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 11, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+        ctx.stroke();
+        ctx.fillStyle = '#EAFBFF';
+        ctx.font = '700 8px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(`BULKHEAD ${Math.round(progress * 100)}%`, 0, -13);
     }
     ctx.restore();
 }

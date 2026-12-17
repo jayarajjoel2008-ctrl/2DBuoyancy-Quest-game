@@ -85,3 +85,13 @@ test('Rising bubbles crossing water surface spawn pop_ring and respect ring buff
     assert.equal(pool.items.length, 40);
     assert.ok(pool.activeCount() <= 40);
 });
+
+test('Hull leak particle bursts originate at the breach and scale with leak severity', () => {
+    const pool = new ParticlePool(32);
+    pool.emitHullLeak(420, 360, 1.5);
+    const activeLeaks = pool.items.filter((particle) => particle.active);
+    assert.equal(activeLeaks.length, 5);
+    assert.ok(activeLeaks.every((particle) => particle.kind === 'bubble'));
+    assert.ok(activeLeaks.every((particle) => Math.abs(particle.x - 420) < 20));
+    assert.ok(activeLeaks.every((particle) => Math.abs(particle.y - 360) < 3));
+});

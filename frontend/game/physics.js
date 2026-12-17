@@ -3,6 +3,7 @@ import { WORLD_HEIGHT, WORLD_WIDTH, } from './types.js';
 import { getUpgradeModifiers, sanitizeUpgrades } from './upgrades.js';
 import { spawnHullStressShockwave, stepHullStressShockwaves } from './pressureFx.js';
 import { spawnHazardEchoFlash, spawnHolographicEcho, spawnSonarContactEcho, spawnSonarRadarBurst, stepHolographicEchoes, stepRadarRipples, } from './radarRipples.js';
+import { createHullSafetyState, recordHullBreach } from './hullSafety.js';
 export const GRAVITY = 420; // px/s^2
 export const DENSITY_CHANGE_RATE = 0.56; // rho units per second
 export const NEUTRAL_CONVERGE_RATE = 0.95; // rho units per second when locking neutral
@@ -369,6 +370,7 @@ export function createWorldFromConfig(level, levelIndex = -1, upgrades) {
         shakeTrauma: 0,
         damageVignette: 0,
         hullShockwaves: [],
+        ...createHullSafetyState(),
         impactChromaticPulse: 0,
         events: [],
     };
@@ -496,6 +498,13 @@ function applyHullDamage(world, cap, knockX, knockY, eventType, hitX, hitY) {
         x: hitX,
         y: hitY,
         intensity: shockIntensity,
+    });
+    const breach = recordHullBreach(world, hitX, hitY, cap.id, shockIntensity);
+    world.events.push({
+        type: 'hull_breach',
+        x: breach.x,
+        y: breach.y,
+        breachId: breach.id,
     });
     world.events.push({ type: eventType, x: hitX, y: hitY, intensity: 1 });
     if (world.hull <= 0) {

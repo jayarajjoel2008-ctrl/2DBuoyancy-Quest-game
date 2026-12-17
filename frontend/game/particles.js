@@ -104,6 +104,21 @@ export class ParticlePool {
         p.secondaryColor = colors.secondary;
         p.alpha = this.config.bubbleStyle === 'foam' ? 0.92 : 0.88;
     }
+    emitHullLeak(x, y, severity = 1) {
+        const intensity = Math.max(0.35, Math.min(2.2, Number.isFinite(severity) ? severity : 1));
+        const count = Math.max(1, Math.round(2 + intensity * 2));
+        for (let i = 0; i < count; i++) {
+            const spread = (Math.random() - 0.5) * (8 + intensity * 8);
+            this.emitBubble(
+                x + spread,
+                y + (Math.random() - 0.5) * 5,
+                (Math.random() - 0.5) * (22 + intensity * 14),
+                -26 - Math.random() * (34 + intensity * 24),
+                1.8 + Math.random() * (1.2 + intensity * 0.75),
+                1.05 + Math.random() * 0.55
+            );
+        }
+    }
     emitPopRing(x, y, radius = 4) {
         const p = this.alloc();
         p.kind = 'pop_ring';

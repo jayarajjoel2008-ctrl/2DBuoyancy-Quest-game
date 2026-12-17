@@ -7,6 +7,7 @@ import { loadParticleConfigFromStorage, saveParticleConfigToStorage, } from './p
 import { ParticlePool } from './particles.js';
 import { AIR_DEPLETED_STALL_LIMIT, createWorld, createWorldFromConfig, stepWorld, } from './physics.js';
 import { computeDepthPressureState } from './pressureFx.js';
+import { HULL_BREACH_LEAK_PRESSURE_ATM, stepHullSafety } from './hullSafety.js';
 import { computeViewportTransform, renderGame } from './renderer.js';
 import { clearProgressInStorage, loadProgressFromStorage, recordLevelVictory, sanitizePilotName, saveProgressToStorage, } from './storage.js';
 import { calculateSalvageCredits, purchaseUpgrade, refundAllUpgrades, sanitizeCredits, } from './upgrades.js';
@@ -662,6 +663,7 @@ export class GameEngine {
                 }
                 const input = this.collectInput();
                 stepWorld(this.world, input, dt, false);
+                this.latestPressure = this.computeCurrentPressureState();
                 this.processEventsAndParticles(dt);
                 this.particles.update(dt, this.world.level.waterSurfaceY);
                 if (this.pendingEndPhase) {
@@ -773,6 +775,11 @@ export class GameEngine {
     }
     processEventsAndParticles(dt) {
         const fxCfg = this.particles.getConfig();
+        const hullSafety = stepHullSafety(this.world, this.latestPressure.pressureAtm, dt);
+        for (const leak of hullSafety.leakBursts) {
+            this.particles.emitHullLeak(leak.x, leak.y, leak.severity);
+        }
+        this.world.events.push(...hullSafety.events);
         const ambientInterval = Math.max(0.08, 0.22 / Math.max(0.3, fxCfg.bubbleDensity));
         this.ambientBubbleAccum += dt;
         if (this.ambientBubbleAccum >= ambientInterval) {
@@ -834,6 +841,20 @@ export class GameEngine {
         }
         for (const ev of this.world.events) {
             switch (ev.type) {
+                case 'hull_breach':
+                    if (this.latestPressure.pressureAtm >= HULL_BREACH_LEAK_PRESSURE_ATM) {
+                        this.particles.emitHullLeak(ev.x, ev.y, 0.8);
+                    }
+                    break;
+                case 'bulkhead_sealing':
+                    soundEngine.playGateClose();
+                    this.emitHudSnapshot();
+                    break;
+                case 'bulkhead_sealed':
+                    this.particles.emitHazardSparks(ev.x, ev.y, 'gate', 0.8);
+                    soundEngine.playWallBump(0.55);
+                    this.emitHudSnapshot();
+                    break;
                 case 'splash':
                     this.particles.emitWaterSplash(ev.x, ev.y, ev.intensity ?? 0.8);
                     soundEngine.playWaterSplash(ev.intensity ?? 0.8);
