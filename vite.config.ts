@@ -5,6 +5,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    root: path.resolve(__dirname, 'frontend'),
     base: './',
     plugins: [
       react(),
@@ -25,6 +26,8 @@ export default defineConfig(() => {
       },
     ],
     build: {
+      outDir: path.resolve(__dirname, 'dist'),
+      emptyOutDir: true,
       cssCodeSplit: false,
       rolldownOptions: {
         output: {
@@ -37,7 +40,7 @@ export default defineConfig(() => {
     },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(__dirname, 'frontend'),
       },
     },
     server: {
