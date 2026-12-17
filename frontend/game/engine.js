@@ -875,6 +875,13 @@ export class GameEngine {
                     soundEngine.playMineHit();
                     this.emitHudSnapshot();
                     break;
+                case 'hazard_air_drain':
+                    if (ev.hazardKind === 'whirlpool') {
+                        this.particles.emitBubble(ev.x, ev.y, 0, -30, 2.8, 0.9);
+                        soundEngine.playWallBump(0.3);
+                    }
+                    this.emitHudSnapshot();
+                    break;
                 case 'vent_hit':
                     this.particles.emitHazardSparks(ev.x, ev.y, 'vent', 1.0);
                     soundEngine.playMineHit();

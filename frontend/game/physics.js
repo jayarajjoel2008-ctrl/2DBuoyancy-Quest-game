@@ -21,6 +21,9 @@ export const SONAR_REVEAL_DURATION = 8.0; // seconds hidden targets remain illum
 export const SONAR_BEAM_REVEAL_DURATION = 11.0; // focused directional beam holds contacts longer
 export const EMERGENCY_PURGE_COOLDOWN = 2.5; // seconds between emergency blow-valve activations
 export const EMERGENCY_PURGE_ASCENT_VY = -295; // px/s rapid upward surge impulse
+export const HAZARD_AIR_DRAIN_COOLDOWN = 1.0;
+export const THERMAL_VENT_CONTACT_AIR_DRAIN = 5;
+export const WHIRLPOOL_CONTACT_AIR_DRAIN = 4;
 export const BUOY_CARGO_CREDITS = 40;
 export const CACHE_CARGO_CREDITS = 85;
 export function getSonarBandSpec(frequency) {
@@ -210,6 +213,10 @@ export function getCurrentState(cur, elapsed, revealTimer = 0) {
         isMoving,
         isReversing,
         reversingSoon,
+        whirlpool: Boolean(cur.whirlpool),
+        swirlDirection: cur.swirlDirection ?? 1,
+        swirlStrength: cur.swirlStrength ?? 180,
+        inwardStrength: cur.inwardStrength ?? 42,
     };
 }
 export function createWorld(levelIndex, upgrades) {
@@ -239,6 +246,7 @@ export function createWorldFromConfig(level, levelIndex = -1, upgrades) {
             scaleY: 1,
             hitFlashTimer: 0,
             invulnTimer: 0,
+            hazardAirDrainUntil: {},
             ventDir: 0,
             tiltAngle: 0,
             dockedProgress: 0,
@@ -454,6 +462,27 @@ function resolveCircleRect(cap, rect) {
         cap.vy -= (1 + restitution) * velAlongNormal * ny;
     }
     return { hit: true, impactSpeed, hitX: nearestX, hitY: nearestY };
+}
+function drainAirFromHazard(world, cap, hazardId, amount, hazardKind) {
+    if (world.air <= 0)
+        return 0;
+    const cooldowns = cap.hazardAirDrainUntil;
+    if ((cooldowns[hazardId] ?? 0) > world.elapsed)
+        return 0;
+    const drained = Math.min(world.air, amount);
+    if (drained <= 0)
+        return 0;
+    world.air = Math.max(0, world.air - drained);
+    world.airConsumed += drained;
+    cooldowns[hazardId] = world.elapsed + HAZARD_AIR_DRAIN_COOLDOWN;
+    world.events.push({
+        type: 'hazard_air_drain',
+        hazardKind,
+        amount: drained,
+        x: cap.x,
+        y: cap.y,
+    });
+    return drained;
 }
 function applyHullDamage(world, cap, knockX, knockY, eventType, hitX, hitY) {
     if (cap.invulnTimer > 0 || world.outcome !== 'ongoing')
@@ -1233,6 +1262,21 @@ export function stepWorld(world, input, rawDt, ambientOnly = false) {
                 flowVx += cur.vx;
                 flowVy += cur.vy;
                 inCurrent = true;
+                if (cur.whirlpool && sub > 0.2) {
+                    const radialX = (cap.x - (cur.x + cur.w * 0.5)) / Math.max(1, cur.w * 0.5);
+                    const radialY = (cap.y - (cur.y + cur.h * 0.5)) / Math.max(1, cur.h * 0.5);
+                    const radialDistance = Math.hypot(radialX, radialY);
+                    if (radialDistance <= 1) {
+                        const inverseDistance = radialDistance > 0.001 ? 1 / radialDistance : 0;
+                        const influence = 1 - radialDistance;
+                        const direction = cur.swirlDirection;
+                        const swirl = cur.swirlStrength * influence * direction;
+                        const inward = cur.inwardStrength * influence;
+                        flowVx += -radialY * inverseDistance * swirl - radialX * inverseDistance * inward;
+                        flowVy += radialX * inverseDistance * swirl - radialY * inverseDistance * inward;
+                        drainAirFromHazard(world, cap, `whirlpool:${cur.id}`, WHIRLPOOL_CONTACT_AIR_DRAIN, 'whirlpool');
+                    }
+                }
             }
         }
         // Hydrodynamic drag (relative to local water current velocity)
@@ -1379,6 +1423,7 @@ export function stepWorld(world, input, rawDt, ambientOnly = false) {
                 h: vent.jetHeight,
             };
             if (circleIntersectsRect(cap.x, cap.y, cap.radius - 2, jetRect)) {
+                drainAirFromHazard(world, cap, `vent:${vent.id}`, THERMAL_VENT_CONTACT_AIR_DRAIN, 'thermal_vent');
                 applyHullDamage(world, cap, (cap.x >= vent.x ? 1 : -1) * 95, -250, 'vent_hit', cap.x, cap.y + cap.radius * 0.5);
             }
         }

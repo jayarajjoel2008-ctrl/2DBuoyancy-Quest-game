@@ -1033,6 +1033,11 @@ function drawCurrentZone(ctx, cur, t, sonarHighlighted = false) {
     ctx.setLineDash(sonarHighlighted ? [6, 5] : cur.isMoving ? [10, 6] : [8, 10]);
     ctx.strokeRect(cur.x + 1, cur.y + 1, cur.w - 2, cur.h - 2);
     ctx.setLineDash([]);
+    if (cur.whirlpool) {
+        drawWhirlpoolCurrent(ctx, cur, t, sonarHighlighted);
+        ctx.restore();
+        return;
+    }
     // Batched flowing streamlines + directional chevrons (1 stroke call per zone)
     const mag = Math.hypot(cur.vx, cur.vy) || 1;
     const dx = cur.vx / mag;
@@ -1102,6 +1107,75 @@ function drawCurrentZone(ctx, cur, t, sonarHighlighted = false) {
         ctx.fillText(badge, cur.x + 8, cur.y + 14);
     }
     ctx.restore();
+}
+function drawWhirlpoolCurrent(ctx, cur, t, sonarHighlighted) {
+    const cx = cur.x + cur.w * 0.5;
+    const cy = cur.y + cur.h * 0.5;
+    const rx = cur.w * 0.43;
+    const ry = cur.h * 0.43;
+    const direction = cur.swirlDirection ?? 1;
+    const pulse = 0.78 + Math.sin(t * 2.4) * 0.12;
+    const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, Math.max(rx, ry));
+    glow.addColorStop(0, `rgba(37, 91, 147, ${(0.2 * pulse).toFixed(3)})`);
+    glow.addColorStop(0.7, `rgba(60, 137, 194, ${(0.09 * pulse).toFixed(3)})`);
+    glow.addColorStop(1, 'rgba(60, 137, 194, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(cur.x, cur.y, cur.w, cur.h);
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    for (let ring = 0; ring < 3; ring++) {
+        const radiusScale = 0.4 + ring * 0.25 + Math.sin(t * 1.8 + ring) * 0.035;
+        ctx.strokeStyle = sonarHighlighted
+            ? `rgba(132, 248, 255, ${(0.66 - ring * 0.13).toFixed(2)})`
+            : `rgba(145, 211, 255, ${(0.45 - ring * 0.1).toFixed(2)})`;
+        ctx.lineWidth = ring === 0 ? 1.8 : 1.2;
+        ctx.setLineDash([12 - ring * 2, 8 + ring * 2]);
+        ctx.beginPath();
+        ctx.ellipse(
+            cx,
+            cy,
+            rx * radiusScale,
+            ry * radiusScale,
+            t * direction * (0.18 + ring * 0.04),
+            0,
+            Math.PI * 2
+        );
+        ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.lineWidth = 1.5;
+    ctx.lineCap = 'round';
+    for (let arm = 0; arm < 3; arm++) {
+        ctx.strokeStyle = sonarHighlighted
+            ? 'rgba(190, 255, 255, 0.74)'
+            : 'rgba(173, 226, 255, 0.58)';
+        ctx.beginPath();
+        for (let step = 0; step <= 72; step++) {
+            const progress = step / 72;
+            const angle = progress * Math.PI * 4 + t * 1.25 * direction + arm * (Math.PI * 2 / 3);
+            const radius = 0.08 + progress * 0.86;
+            const x = cx + Math.cos(angle) * rx * radius;
+            const y = cy + Math.sin(angle) * ry * radius;
+            if (step === 0)
+                ctx.moveTo(x, y);
+            else
+                ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+    }
+    const core = ctx.createRadialGradient(cx, cy, 1, cx, cy, 18);
+    core.addColorStop(0, 'rgba(221, 248, 255, 0.78)');
+    core.addColorStop(0.35, 'rgba(95, 190, 245, 0.46)');
+    core.addColorStop(1, 'rgba(66, 152, 220, 0)');
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = sonarHighlighted ? 'rgba(130, 252, 255, 0.96)' : 'rgba(192, 225, 255, 0.78)';
+    ctx.font = '700 9px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${cur.label ?? 'WHIRLPOOL'} · AIR DRAIN`, cur.x + 8, cur.y + 14);
 }
 function drawSwitchConduit(ctx, sw, t) {
     if (sw.conduitPoints.length < 2)

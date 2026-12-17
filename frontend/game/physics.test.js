@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyBuoyancyState, computeBuoyancyAccel, computeSubmergedFraction, createWorld, getCurrentState, stepWorld, } from './physics.js';
+import { classifyBuoyancyState, computeBuoyancyAccel, computeSubmergedFraction, createWorld, getCurrentState, THERMAL_VENT_CONTACT_AIR_DRAIN, WHIRLPOOL_CONTACT_AIR_DRAIN, stepWorld, } from './physics.js';
 import { LEVELS, resolveLevelIndexFromParam } from './levels.js';
 import { ParticlePool } from './particles.js';
 import { createEmptyProgress, formatClearTime, getLeaderboardForLevel, recordLevelVictory, sanitizePilotName, } from './storage.js';
@@ -93,6 +93,43 @@ test('Crossing water surface emits splash event and spawns splash particles', ()
     assert.equal(pool.activeCount() > 15, true);
     pool.update(0.1, world.level.waterSurfaceY);
     assert.equal(pool.activeCount() > 0, true);
+});
+test('active thermal vent contact drains air once per cooldown without draining during its dormant phase', () => {
+    const world = createWorld(0);
+    const vent = world.vents[0];
+    const cap = world.capsules[0];
+    cap.x = vent.x;
+    cap.y = vent.y - vent.jetHeight * 0.5;
+
+    stepWorld(world, IDLE_INPUT, 0.05);
+    assert.equal(vent.phase, 'dormant');
+    assert.equal(world.air, world.maxAir);
+
+    vent.cycleTime = vent.dormantDuration + vent.telegraphDuration;
+    stepWorld(world, IDLE_INPUT, 0.05);
+    assert.equal(vent.phase, 'active');
+    assert.equal(world.maxAir - world.air, THERMAL_VENT_CONTACT_AIR_DRAIN);
+    assert.equal(world.airConsumed, THERMAL_VENT_CONTACT_AIR_DRAIN);
+    assert.ok(world.events.some((event) => event.type === 'hazard_air_drain' && event.hazardKind === 'thermal_vent'));
+
+    const airAfterContact = world.air;
+    stepWorld(world, IDLE_INPUT, 0.05);
+    assert.equal(world.air, airAfterContact, 'Continuous contact should respect the per-hazard drain cooldown');
+});
+test('whirlpool currents apply rotational flow and drain air reserves on contact', () => {
+    const world = createWorld(8);
+    const whirlpool = world.level.currents.find((current) => current.whirlpool);
+    assert.ok(whirlpool);
+    const cap = world.capsules[world.activeCapsuleIndex];
+    cap.x = whirlpool.x + whirlpool.w * 0.68;
+    cap.y = whirlpool.y + whirlpool.h * 0.5;
+
+    stepWorld(world, IDLE_INPUT, 0.05);
+
+    assert.equal(world.maxAir - world.air, WHIRLPOOL_CONTACT_AIR_DRAIN);
+    assert.equal(world.airConsumed, WHIRLPOOL_CONTACT_AIR_DRAIN);
+    assert.ok(cap.vy < 0, 'Counter-clockwise whirlpool flow should pull the capsule along its rotational current');
+    assert.ok(world.events.some((event) => event.type === 'hazard_air_drain' && event.hazardKind === 'whirlpool'));
 });
 test('Level 4 (Pressure Locks) enforces strict compressed air resource cap and stall defeat', () => {
     const world = createWorld(resolveLevelIndexFromParam('4'));

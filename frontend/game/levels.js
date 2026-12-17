@@ -1476,7 +1476,11 @@ export const LEVELS = [
                 vy: 0,
                 reversePeriod: 9.0,
                 reversePhase: 4.5,
-                label: 'MID SHEAR',
+                label: 'COUNTER WHIRLPOOL',
+                whirlpool: true,
+                swirlDirection: -1,
+                swirlStrength: 205,
+                inwardStrength: 52,
             },
             // Deep vault stream into dock
             {
@@ -1723,7 +1727,11 @@ export const LEVELS = [
                 vy: 0,
                 reversePeriod: 9.2,
                 reversePhase: 0.8,
-                label: 'TIDAL SHEAR',
+                label: 'ABYSSAL WHIRLPOOL',
+                whirlpool: true,
+                swirlDirection: 1,
+                swirlStrength: 220,
+                inwardStrength: 58,
             },
             {
                 id: 'l10-deep-surge',
