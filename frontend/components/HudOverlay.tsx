@@ -8,6 +8,7 @@ import {
 import { resolveEmergencyPurgeMode } from '../game/physics';
 import { formatClearTime } from '../game/storage';
 import { EmergencyPurgeMode, HudSnapshot, SonarFrequency } from '../game/types';
+import { computeAirMeterState, computeHullMeterState } from './hudStatusMeters';
 
 interface HudOverlayProps {
   hud: HudSnapshot;
@@ -50,7 +51,9 @@ export function HudOverlay({
   onTouchControl,
 }: HudOverlayProps) {
   const [ghostAirRatio, setGhostAirRatio] = useState(1);
-  const airRatio = hud.maxAir > 0 ? Math.max(0, Math.min(1, hud.air / hud.maxAir)) : 0;
+  const airMeter = computeAirMeterState(hud.air, hud.maxAir);
+  const hullMeter = computeHullMeterState(hud.hull, hud.maxHull);
+  const airRatio = airMeter.ratio;
 
   // Delayed trailing drain ghost bar for compressed air gauge
   useEffect(() => {
@@ -65,6 +68,12 @@ export function HudOverlay({
   const scanlineCls = hudConfig.scanlines ? 'hud-scanlines' : '';
   const rootStyle = {
     '--hud-scanline-tint': palette.scanlineTint,
+    '--meter-normal-glow': `${palette.airFill}66`,
+    '--meter-warn-glow': `${palette.textWarning}b3`,
+    '--meter-crit-glow': `${palette.airLowFill}cc`,
+    '--hull-normal-glow': `${palette.hullFill}77`,
+    '--hull-warn-glow': `${palette.textWarning}c4`,
+    '--hull-crit-glow': `${palette.textDanger}dd`,
   } as CSSProperties;
 
   const activeCap = hud.capsules[hud.activeCapsuleIndex] ?? hud.capsules[0];
@@ -92,7 +101,26 @@ export function HudOverlay({
 
   const timeInt = Math.ceil(hud.timeRemaining);
   const lowTime = timeInt <= 15;
-  const lowAir = airRatio <= 0.25;
+  const airWarningLevel = airMeter.warningLevel;
+  const hullWarningLevel = hullMeter.warningLevel;
+  const airStatusColor =
+    airWarningLevel === 'critical'
+      ? palette.textDanger
+      : airWarningLevel === 'warning'
+        ? palette.textWarning
+        : palette.textScore;
+  const hullActiveFill =
+    hullWarningLevel === 'critical'
+      ? palette.textDanger
+      : hullWarningLevel === 'warning'
+        ? palette.textWarning
+        : palette.hullFill;
+  const hullLabelColor =
+    hullWarningLevel === 'critical'
+      ? palette.textDanger
+      : hullWarningLevel === 'warning'
+        ? palette.textWarning
+        : palette.textMuted;
   const pressurePercent = Math.max(4, Math.min(100, Math.round(hud.pressureIntensity * 100)));
   const pressureColor =
     hud.pressureZone === 'abyssal'
@@ -212,26 +240,63 @@ export function HudOverlay({
           />
 
           {/* Code-authored SVG Hull Integrity Pips */}
-          <div className="flex flex-col" aria-label={`Hull integrity ${hud.hull} of ${hud.maxHull}`}>
-            <span
-              className="text-[10px] font-mono-num tracking-wider"
-              style={{ color: palette.textMuted }}
+          <div
+            className="flex flex-col"
+            data-testid="hud-hull-meter"
+            data-hull-warning={hullWarningLevel}
+            aria-label={`Hull integrity ${hud.hull} of ${hud.maxHull}`}
+          >
+            <div className="flex items-baseline justify-between gap-1.5">
+              <span
+                className={`hud-status-readout text-[10px] font-mono-num tracking-wider ${
+                  hullWarningLevel !== 'normal' ? 'font-bold' : ''
+                }`}
+                style={{ color: hullLabelColor }}
+              >
+                HULL {hud.hull}/{hud.maxHull}
+              </span>
+              {hullWarningLevel !== 'normal' && (
+                <span
+                  className="hud-status-readout text-[9px] font-mono-num font-extrabold tracking-wider"
+                  style={{ color: hullLabelColor }}
+                >
+                  {hullWarningLevel === 'critical' ? 'CRIT' : 'LOW'}
+                </span>
+              )}
+            </div>
+            <div
+              className={`hull-pip-track flex items-center gap-1 mt-0.5 rounded-sm transition-colors ${
+                hullWarningLevel !== 'normal' ? 'px-1 py-0.5 border' : ''
+              }`}
+              style={
+                hullWarningLevel !== 'normal'
+                  ? {
+                      borderColor:
+                        hullWarningLevel === 'critical'
+                          ? `${palette.textDanger}99`
+                          : `${palette.textWarning}88`,
+                      backgroundColor:
+                        hullWarningLevel === 'critical'
+                          ? 'rgba(251, 113, 133, 0.12)'
+                          : 'rgba(252, 211, 77, 0.08)',
+                    }
+                  : undefined
+              }
             >
-              HULL {hud.hull}/{hud.maxHull}
-            </span>
-            <div className="flex items-center gap-1 mt-0.5">
               {Array.from({ length: hud.maxHull }).map((_, idx) => {
                 const filled = idx < hud.hull;
                 return (
                   <svg
                     key={idx}
                     viewBox="0 0 24 24"
-                    className="w-4 h-4 sm:w-5 sm:h-5"
+                    className={`hull-pip-svg w-4 h-4 sm:w-5 sm:h-5 ${
+                      filled ? 'hull-pip-active' : 'opacity-65'
+                    }`}
                     aria-hidden="true"
                   >
                     <path
                       d="M12 2.5L20 6v5.8c0 5-3.4 8.6-8 10.2-4.6-1.6-8-5.2-8-10.2V6l8-3.5z"
-                      fill={filled ? palette.hullFill : palette.hullEmptyFill}
+                      fill={filled ? hullActiveFill : palette.hullEmptyFill}
                       stroke={filled ? palette.hullStroke : palette.hullEmptyStroke}
                       strokeWidth="2"
                     />
@@ -323,19 +388,33 @@ export function HudOverlay({
             aria-hidden="true"
           />
 
-          {/* Compressed Air Reserve Bar with Trailing Ghost Drain */}
-          <div className="flex flex-col min-w-[96px] sm:min-w-[162px]">
+          {/* Compressed Air Reserve Bar with Glowing Thresholds & Trailing Ghost Drain */}
+          <div
+            className="flex flex-col min-w-[96px] sm:min-w-[162px]"
+            data-testid="hud-air-meter"
+            data-air-warning={airWarningLevel}
+          >
             <div className="flex items-baseline justify-between gap-2">
               <span
-                className={`text-[10px] font-mono-num tracking-wider ${lowAir ? 'font-bold' : ''}`}
-                style={{ color: lowAir ? palette.textDanger : palette.textMuted }}
+                className={`hud-status-readout text-[10px] font-mono-num tracking-wider ${
+                  airWarningLevel !== 'normal' ? 'font-bold' : ''
+                }`}
+                style={{
+                  color:
+                    airWarningLevel === 'normal' ? palette.textMuted : airStatusColor,
+                }}
               >
                 {hud.strictAirCap ? 'AIR CAP' : 'AIR TANK'}
+                {airWarningLevel === 'critical'
+                  ? ' · CRIT'
+                  : airWarningLevel === 'warning'
+                    ? ' · LOW'
+                    : ''}
               </span>
               <span
-                className="font-mono-num text-xs font-bold"
+                className="hud-status-readout font-mono-num text-xs font-bold"
                 style={{
-                  color: lowAir ? palette.textDanger : palette.textScore,
+                  color: airStatusColor,
                   textShadow: palette.textGlow,
                 }}
               >
@@ -343,10 +422,15 @@ export function HudOverlay({
               </span>
             </div>
             <div
-              className="relative h-2.5 w-full rounded-sm border overflow-hidden mt-1"
+              className="air-meter-track relative h-2.5 w-full rounded-sm border overflow-hidden mt-1"
               style={{
                 backgroundColor: palette.barTrackBg,
-                borderColor: palette.barTrackBorder,
+                borderColor:
+                  airWarningLevel === 'critical'
+                    ? `${palette.textDanger}b8`
+                    : airWarningLevel === 'warning'
+                      ? `${palette.textWarning}a6`
+                      : palette.barTrackBorder,
               }}
             >
               <div
@@ -358,11 +442,35 @@ export function HudOverlay({
                 }}
               />
               <div
-                className="absolute inset-y-0 left-0 origin-left"
+                className="air-meter-fill absolute inset-y-0 left-0 origin-left"
                 style={{
                   width: '100%',
                   transform: `scaleX(${airRatio})`,
-                  backgroundColor: lowAir ? palette.airLowFill : palette.airFill,
+                  backgroundColor:
+                    airWarningLevel === 'critical'
+                      ? palette.airLowFill
+                      : airWarningLevel === 'warning'
+                        ? palette.textWarning
+                        : palette.airFill,
+                }}
+              />
+              {/* 15% critical & 35% warning threshold tick markers */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 bottom-0 w-px z-10"
+                style={{
+                  left: '15%',
+                  backgroundColor: `${palette.textDanger}b5`,
+                  boxShadow: `0 0 4px ${palette.textDanger}`,
+                }}
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 bottom-0 w-px z-10"
+                style={{
+                  left: '35%',
+                  backgroundColor: `${palette.textWarning}99`,
+                  boxShadow: `0 0 4px ${palette.textWarning}`,
                 }}
               />
             </div>

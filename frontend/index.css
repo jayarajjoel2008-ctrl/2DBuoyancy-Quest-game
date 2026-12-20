@@ -386,6 +386,166 @@
   animation: mission-credit-float 980ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes hud-meter-sheen {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@keyframes hud-warning-track-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 4px 0 var(--meter-warn-glow, rgba(252, 211, 77, 0.35));
+  }
+  50% {
+    box-shadow:
+      0 0 12px 2px var(--meter-warn-glow, rgba(252, 211, 77, 0.72)),
+      inset 0 0 6px var(--meter-warn-glow, rgba(252, 211, 77, 0.25));
+  }
+}
+
+@keyframes hud-critical-track-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 5px 0 var(--meter-crit-glow, rgba(251, 113, 133, 0.45));
+  }
+  50% {
+    box-shadow:
+      0 0 16px 3px var(--meter-crit-glow, rgba(251, 113, 133, 0.88)),
+      inset 0 0 8px var(--meter-crit-glow, rgba(251, 113, 133, 0.35));
+  }
+}
+
+@keyframes hud-critical-fill-pulse {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.32);
+  }
+}
+
+@keyframes hud-readout-pulse {
+  0%,
+  100% {
+    opacity: 0.78;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes hud-hull-warning-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 3px var(--hull-warn-glow, rgba(252, 211, 77, 0.45)));
+  }
+  50% {
+    transform: scale(1.06);
+    filter: drop-shadow(0 0 9px var(--hull-warn-glow, rgba(252, 211, 77, 0.85)));
+  }
+}
+
+@keyframes hud-hull-critical-pulse {
+  0%,
+  100% {
+    transform: scale(0.98);
+    filter: drop-shadow(0 0 4px var(--hull-crit-glow, rgba(251, 113, 133, 0.55)));
+  }
+  50% {
+    transform: scale(1.12);
+    filter: drop-shadow(0 0 12px var(--hull-crit-glow, rgba(251, 113, 133, 0.95)));
+  }
+}
+
+.air-meter-track {
+  isolation: isolate;
+  transition:
+    box-shadow 260ms ease,
+    border-color 260ms ease;
+}
+
+.air-meter-fill {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 280ms ease,
+    box-shadow 280ms ease;
+}
+
+.air-meter-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.38) 50%,
+    transparent 100%
+  );
+  animation: hud-meter-sheen 2.8s ease-in-out infinite;
+}
+
+[data-air-warning='normal'] .air-meter-fill {
+  box-shadow: 0 0 8px var(--meter-normal-glow, rgba(56, 189, 248, 0.35));
+}
+
+[data-air-warning='warning'] .air-meter-track {
+  animation: hud-warning-track-pulse 1.45s ease-in-out infinite;
+}
+
+[data-air-warning='critical'] .air-meter-track {
+  animation: hud-critical-track-pulse 0.82s ease-in-out infinite;
+}
+
+[data-air-warning='critical'] .air-meter-fill {
+  animation: hud-critical-fill-pulse 0.82s ease-in-out infinite;
+}
+
+.hull-pip-svg {
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 280ms ease,
+    opacity 240ms ease;
+}
+
+[data-hull-warning='normal'] .hull-pip-active {
+  filter: drop-shadow(0 0 4px var(--hull-normal-glow, rgba(46, 230, 166, 0.45)));
+}
+
+[data-hull-warning='warning'] .hull-pip-active {
+  animation: hud-hull-warning-pulse 1.45s ease-in-out infinite;
+}
+
+[data-hull-warning='critical'] .hull-pip-active {
+  animation: hud-hull-critical-pulse 0.82s ease-in-out infinite;
+}
+
+[data-hull-warning='warning'] .hull-pip-track {
+  animation: hud-warning-track-pulse 1.45s ease-in-out infinite;
+}
+
+[data-hull-warning='critical'] .hull-pip-track {
+  animation: hud-critical-track-pulse 0.82s ease-in-out infinite;
+}
+
+[data-air-warning='warning'] .hud-status-readout,
+[data-hull-warning='warning'] .hud-status-readout {
+  animation: hud-readout-pulse 1.45s ease-in-out infinite;
+}
+
+[data-air-warning='critical'] .hud-status-readout,
+[data-hull-warning='critical'] .hud-status-readout {
+  animation: hud-readout-pulse 0.82s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -408,7 +568,14 @@
   .mission-card-celebrate,
   .mission-burst-particle,
   .mission-burst-ring,
-  .mission-credit-float {
+  .mission-credit-float,
+  .air-meter-fill,
+  .air-meter-fill::after,
+  [data-air-warning] .air-meter-track,
+  [data-air-warning] .air-meter-fill,
+  [data-hull-warning] .hull-pip-active,
+  [data-hull-warning] .hull-pip-track,
+  .hud-status-readout {
     animation: none !important;
     transition-duration: 0.01ms !important;
   }
