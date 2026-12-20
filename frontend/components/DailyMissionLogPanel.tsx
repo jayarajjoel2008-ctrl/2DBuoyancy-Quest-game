@@ -1,10 +1,11 @@
 import { CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Coins, Compass, Flame, ShieldAlert, Target } from 'lucide-react';
+import { CalendarCheck, Check, Coins, Compass, Flame, ShieldAlert, Sparkles, Target } from 'lucide-react';
 import { LEVELS } from '../game/levels';
 import {
   computeMissionFillPercent,
   createClaimBurstParticles,
 } from './dailyMissionFxUtils';
+import type { DailyStreakSummaryView } from './DailyStreakModal';
 
 export interface EvaluatedDailyMissionView {
   id: string;
@@ -41,12 +42,16 @@ export interface DailyMissionsSummaryView {
 
 interface DailyMissionLogPanelProps {
   summary: DailyMissionsSummaryView;
+  streakSummary?: DailyStreakSummaryView;
   highestUnlockedLevel: number;
   selectedLevelIndex: number;
   onSelectStage: (levelIndex: number) => void;
   onOpenDailyDive: () => void;
   onClaimMission: (missionId: string) => void;
   onClaimAllMissions: () => void;
+  onClaimDailyLogin?: () => void;
+  onClaimStreakMilestone?: (milestoneId: string) => void;
+  onOpenStreakModal?: () => void;
 }
 
 interface ActiveBurstState {
@@ -119,17 +124,23 @@ function ClaimCelebrationBurst({
 
 export function DailyMissionLogPanel({
   summary,
+  streakSummary,
   highestUnlockedLevel,
   selectedLevelIndex,
   onSelectStage,
   onOpenDailyDive,
   onClaimMission,
   onClaimAllMissions,
+  onClaimDailyLogin,
+  onClaimStreakMilestone,
+  onOpenStreakModal,
 }: DailyMissionLogPanelProps) {
   // Trigger initial 0% -> target% fill sweep on mount so newly earned progress animates smoothly
   const [fillAnimated, setFillAnimated] = useState(false);
   const [activeBursts, setActiveBursts] = useState<Record<string, ActiveBurstState>>({});
+  const [streakBurst, setStreakBurst] = useState<ActiveBurstState | null>(null);
   const prevClaimedIdsRef = useRef<Set<string> | null>(null);
+  const prevStreakClaimedRef = useRef<{ login: boolean; milestones: Set<string> } | null>(null);
   const burstCounterRef = useRef(0);
   const burstTimersRef = useRef<Record<string, number>>({});
 
@@ -192,6 +203,53 @@ export function DailyMissionLogPanel({
       }, 1050);
     }
   }, [summary.missions]);
+
+  useEffect(() => {
+    if (!streakSummary) return;
+    const currentMilestones = new Set(
+      streakSummary.milestones.filter((m) => m.isClaimed).map((m) => m.id)
+    );
+    if (prevStreakClaimedRef.current === null) {
+      prevStreakClaimedRef.current = {
+        login: streakSummary.isDailyLoginBonusClaimed,
+        milestones: currentMilestones,
+      };
+      return;
+    }
+
+    let awarded = 0;
+    if (
+      streakSummary.isDailyLoginBonusClaimed &&
+      !prevStreakClaimedRef.current.login
+    ) {
+      awarded += streakSummary.dailyLoginBonusCredits;
+    }
+    for (const ms of streakSummary.milestones) {
+      if (ms.isClaimed && !prevStreakClaimedRef.current.milestones.has(ms.id)) {
+        awarded += ms.rewardCredits;
+      }
+    }
+
+    prevStreakClaimedRef.current = {
+      login: streakSummary.isDailyLoginBonusClaimed,
+      milestones: currentMilestones,
+    };
+
+    if (awarded <= 0) return;
+
+    burstCounterRef.current += 1;
+    setStreakBurst({
+      burstKey: burstCounterRef.current,
+      rewardCredits: awarded,
+    });
+    if (burstTimersRef.current['__streak__']) {
+      window.clearTimeout(burstTimersRef.current['__streak__']);
+    }
+    burstTimersRef.current['__streak__'] = window.setTimeout(() => {
+      setStreakBurst(null);
+      delete burstTimersRef.current['__streak__'];
+    }, 1050);
+  }, [streakSummary]);
 
   const firstUnlockedHardStage =
     LEVELS.find(
@@ -412,6 +470,128 @@ export function DailyMissionLogPanel({
             );
           })}
         </div>
+
+        {/* Embedded Daily Streak Bonus Tracker */}
+        {streakSummary && (
+          <div
+            data-testid="daily-mission-streak-tracker"
+            className={`relative mt-2.5 rounded-md border px-3 py-2 transition-colors ${
+              streakBurst ? 'mission-card-celebrate ' : ''
+            }${
+              streakSummary.totalClaimableCredits > 0
+                ? 'border-[#E5A135]/70 bg-[#18211C]/95'
+                : 'border-[#25455A] bg-[#081926]/95'
+            }`}
+          >
+            {streakBurst && (
+              <ClaimCelebrationBurst
+                missionId="streak-bonus"
+                burstKey={streakBurst.burstKey}
+                rewardCredits={streakBurst.rewardCredits}
+              />
+            )}
+
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <CalendarCheck className="w-3.5 h-3.5 text-[#FFD166] shrink-0" aria-hidden="true" />
+                  <span className="font-mono-num text-[10px] font-bold text-[#FFD166] tracking-wide">
+                    DAILY STREAK BONUS
+                  </span>
+                  <span className="font-mono-num text-[10px] text-[#9BC4D9]">
+                    · {streakSummary.loginStreak}d Login · {streakSummary.missionClearStreak}d Clear
+                  </span>
+                </div>
+              </div>
+
+              {streakSummary.isDailyLoginBonusClaimable && onClaimDailyLogin ? (
+                <button
+                  type="button"
+                  data-testid="streak-checkin-btn"
+                  onClick={onClaimDailyLogin}
+                  className="shrink-0 px-2 py-1 rounded bg-[#E5A135] text-[#07131D] hover:bg-[#FFD166] active:scale-95 font-mono-num text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap"
+                >
+                  Check-In +{streakSummary.dailyLoginBonusCredits} CR
+                </button>
+              ) : streakSummary.claimableMilestoneCount > 0 && onClaimStreakMilestone ? (
+                <button
+                  type="button"
+                  data-testid="streak-claim-milestone-btn"
+                  onClick={() => {
+                    const first = streakSummary.milestones.find((m) => m.isClaimable);
+                    if (first) onClaimStreakMilestone(first.id);
+                  }}
+                  className="shrink-0 px-2 py-1 rounded bg-[#2EE6A6] text-[#06151C] hover:bg-[#6DF2C4] active:scale-95 font-mono-num text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap"
+                >
+                  Claim +{streakSummary.claimableMilestoneCredits} CR
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="streak-open-modal-btn"
+                  onClick={() => onOpenStreakModal?.()}
+                  className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0E2A3D] border border-[#38BDF8]/50 text-[#9EEBFF] hover:border-[#67E8F9] font-mono-num text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Skins</span>
+                </button>
+              )}
+            </div>
+
+            {/* 4 Consecutive-Day Milestone Pips (Day 2, 3, 5, 7) */}
+            <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+              {streakSummary.milestones.map((ms) => (
+                <button
+                  key={ms.id}
+                  type="button"
+                  onClick={() =>
+                    ms.isClaimable && onClaimStreakMilestone
+                      ? onClaimStreakMilestone(ms.id)
+                      : onOpenStreakModal?.()
+                  }
+                  title={`${ms.daysRequired}d Streak: +${ms.rewardCredits} CR & ${ms.skin.name} (${ms.skin.rarity} Skin)`}
+                  className={`px-1.5 py-1 rounded border text-left transition-colors cursor-pointer ${
+                    ms.isClaimable
+                      ? 'border-[#FFD166] bg-[#242A1B]'
+                      : ms.isUnlocked
+                        ? 'border-[#2EE6A6]/55 bg-[#0D2726]'
+                        : 'border-[#1E3749] bg-[#071520] hover:border-[#38BDF8]/45'
+                  }`}
+                >
+                  <div className="flex items-center justify-between font-mono-num text-[9px] font-bold">
+                    <span className={ms.isUnlocked ? 'text-[#2EE6A6]' : 'text-[#A2C3D6]'}>
+                      {ms.daysRequired}D
+                    </span>
+                    <span className="text-[#FFD166]">+{ms.rewardCredits}</span>
+                  </div>
+                  <div
+                    className="font-mono-num text-[9px] truncate mt-0.5"
+                    style={{ color: ms.isUnlocked ? ms.skin.accentHex : '#7496AA' }}
+                  >
+                    {ms.skin.rarity} Skin
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] font-mono-num text-[#8FB5CA]">
+              <span className="truncate">
+                {streakSummary.nextMilestone
+                  ? `Next: ${streakSummary.nextMilestone.skin.name} (${streakSummary.nextMilestone.daysRequired}d · +${streakSummary.nextMilestone.rewardCredits} CR)`
+                  : 'All 7-Day Rare Badge Skins Unlocked!'}
+              </span>
+              {onOpenStreakModal && (
+                <button
+                  type="button"
+                  onClick={onOpenStreakModal}
+                  className="shrink-0 text-[#67E8F9] hover:text-[#FFFFFF] underline underline-offset-2 cursor-pointer"
+                >
+                  View
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Footer Status */}

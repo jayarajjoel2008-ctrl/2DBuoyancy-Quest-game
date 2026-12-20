@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AchievementsModal } from './components/AchievementsModal';
 import { DailyDiveModal } from './components/DailyDiveModal';
+import { DailyStreakModal } from './components/DailyStreakModal';
 import { HudOverlay } from './components/HudOverlay';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { MarineEncyclopediaModal } from './components/MarineEncyclopediaModal';
@@ -45,6 +46,17 @@ import {
   recordDailyMissionVictory,
   saveDailyMissionsToStorage,
 } from './game/dailyMissions';
+import {
+  claimAllDailyStreakRewards,
+  claimDailyLoginBonus,
+  claimDailyStreakMilestone,
+  equipPilotBadgeSkin,
+  evaluateDailyStreak,
+  loadDailyStreakFromStorage,
+  recordDailyLogin,
+  recordDailyStreakMissionClear,
+  saveDailyStreakToStorage,
+} from './game/dailyStreak';
 import {
   CODEX_ENTRIES,
   CodexDiscoveryState,
@@ -201,6 +213,7 @@ export default function App() {
   const [showFxPanel, setShowFxPanel] = useState(false);
   const [showUpgradeBay, setShowUpgradeBay] = useState(false);
   const [showDailyDive, setShowDailyDive] = useState(false);
+  const [showDailyStreak, setShowDailyStreak] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
   const [showAchievements, setShowAchievements] = useState(false);
   const [codexState, setCodexState] = useState<CodexDiscoveryState>(() =>
@@ -216,6 +229,9 @@ export default function App() {
   >(() => loadDailyLeaderboardsFromStorage());
   const [dailyMissionsStore, setDailyMissionsStore] = useState(() =>
     loadDailyMissionsFromStorage()
+  );
+  const [dailyStreakStore, setDailyStreakStore] = useState(() =>
+    saveDailyStreakToStorage(recordDailyLogin(loadDailyStreakFromStorage()).nextStore)
   );
   const [lastDailyRunResult, setLastDailyRunResult] = useState<DailyRunSummary | null>(null);
   const recordedDailyVictoryKeyRef = useRef<string | null>(null);
@@ -292,6 +308,7 @@ export default function App() {
         showFxPanel ||
         showUpgradeBay ||
         showDailyDive ||
+        showDailyStreak ||
         showCodex ||
         showAchievements
     );
@@ -301,6 +318,7 @@ export default function App() {
     showFxPanel,
     showUpgradeBay,
     showDailyDive,
+    showDailyStreak,
     showCodex,
     showAchievements,
   ]);
@@ -311,6 +329,7 @@ export default function App() {
       setShowFxPanel(false);
       setShowUpgradeBay(false);
       setShowDailyDive(false);
+      setShowDailyStreak(false);
       setShowCodex(false);
       setShowAchievements(false);
       setExpeditionMedals(loadExpeditionMedalRecords());
@@ -335,6 +354,11 @@ export default function App() {
   const dailyMissionsSummary = useMemo(
     () => evaluateDailyMissions(dailyMissionsStore),
     [dailyMissionsStore]
+  );
+
+  const dailyStreakSummary = useMemo(
+    () => evaluateDailyStreak(dailyStreakStore),
+    [dailyStreakStore]
   );
 
   useEffect(() => {
@@ -420,22 +444,26 @@ export default function App() {
     if (recordedDailyMissionVictoryKeyRef.current === missionKey) return;
     recordedDailyMissionVictoryKeyRef.current = missionKey;
 
-    setDailyMissionsStore((prev: any) => {
-      const { nextStore } = recordDailyMissionVictory(prev, {
-        difficulty: hud.difficulty,
-        levelNumber: hud.levelNumber,
-        isCustomLevel: hud.isCustomLevel,
-        isDailyDive,
-        dailySeed: activeDailyDiveMeta?.seed ?? null,
-        elapsed: hud.elapsed,
-        hull: hud.hull,
-        maxHull: hud.maxHull,
-        buoysCollected: hud.buoysCollected,
-        totalBuoys: hud.totalBuoys,
-        cargoCreditsJettisoned: hud.cargoCreditsJettisoned,
-      });
-      return saveDailyMissionsToStorage(nextStore);
+    const missionResult = recordDailyMissionVictory(dailyMissionsStore, {
+      difficulty: hud.difficulty,
+      levelNumber: hud.levelNumber,
+      isCustomLevel: hud.isCustomLevel,
+      isDailyDive,
+      dailySeed: activeDailyDiveMeta?.seed ?? null,
+      elapsed: hud.elapsed,
+      hull: hud.hull,
+      maxHull: hud.maxHull,
+      buoysCollected: hud.buoysCollected,
+      totalBuoys: hud.totalBuoys,
+      cargoCreditsJettisoned: hud.cargoCreditsJettisoned,
     });
+    setDailyMissionsStore(saveDailyMissionsToStorage(missionResult.nextStore));
+
+    if (missionResult.newlyCompletedIds.length > 0) {
+      setDailyStreakStore((prev: any) =>
+        saveDailyStreakToStorage(recordDailyStreakMissionClear(prev).nextStore)
+      );
+    }
   }, [
     hud.phase,
     hud.difficulty,
@@ -449,12 +477,14 @@ export default function App() {
     hud.totalBuoys,
     hud.cargoCreditsJettisoned,
     activeDailyDiveMeta,
+    dailyMissionsStore,
   ]);
 
   const handleStartLevel = useCallback((levelIndex: number) => {
     setShowLeaderboard(false);
     setShowSandbox(false);
     setShowDailyDive(false);
+    setShowDailyStreak(false);
     setShowCodex(false);
     setShowAchievements(false);
     setActiveDailyDiveMeta(null);
@@ -479,6 +509,7 @@ export default function App() {
     setShowLeaderboard(false);
     setShowSandbox(false);
     setShowDailyDive(false);
+    setShowDailyStreak(false);
     setShowCodex(false);
     setShowAchievements(false);
     setActiveDailyDiveMeta(null);
@@ -490,6 +521,7 @@ export default function App() {
     setShowLeaderboard(false);
     setShowFxPanel(false);
     setShowUpgradeBay(false);
+    setShowDailyStreak(false);
     setShowCodex(false);
     setShowAchievements(false);
     setShowSandbox(false);
@@ -507,6 +539,7 @@ export default function App() {
     setShowFxPanel(false);
     setShowUpgradeBay(false);
     setShowDailyDive(false);
+    setShowDailyStreak(false);
     setShowAchievements(false);
     setShowSandbox(false);
     setShowCodex(true);
@@ -524,6 +557,7 @@ export default function App() {
     setShowFxPanel(false);
     setShowUpgradeBay(false);
     setShowDailyDive(false);
+    setShowDailyStreak(false);
     setShowCodex(false);
     setShowSandbox(false);
     setShowAchievements(true);
@@ -575,6 +609,65 @@ export default function App() {
     setDailyMissionsStore(saveDailyMissionsToStorage(res.nextStore));
     engineRef.current?.awardSalvageCredits(res.creditsAwarded);
   }, [dailyMissionsStore]);
+
+  const handleOpenDailyStreak = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.playUiClick();
+    setShowLeaderboard(false);
+    setShowFxPanel(false);
+    setShowUpgradeBay(false);
+    setShowDailyDive(false);
+    setShowCodex(false);
+    setShowAchievements(false);
+    setShowSandbox(false);
+    setShowDailyStreak(true);
+  }, []);
+
+  const handleCloseDailyStreak = useCallback(() => {
+    soundEngine.playUiClick();
+    setShowDailyStreak(false);
+  }, []);
+
+  const handleClaimDailyLogin = useCallback(() => {
+    soundEngine.unlock();
+    const res = claimDailyLoginBonus(dailyStreakStore);
+    if (!res.claimed) return;
+    setDailyStreakStore(saveDailyStreakToStorage(res.nextStore));
+    if (res.creditsAwarded > 0) {
+      engineRef.current?.awardSalvageCredits(res.creditsAwarded);
+    }
+  }, [dailyStreakStore]);
+
+  const handleClaimStreakMilestone = useCallback(
+    (milestoneId: string) => {
+      soundEngine.unlock();
+      const res = claimDailyStreakMilestone(dailyStreakStore, milestoneId);
+      if (!res.claimed) return;
+      setDailyStreakStore(saveDailyStreakToStorage(res.nextStore));
+      if (res.creditsAwarded > 0) {
+        engineRef.current?.awardSalvageCredits(res.creditsAwarded);
+      }
+    },
+    [dailyStreakStore]
+  );
+
+  const handleClaimAllStreakRewards = useCallback(() => {
+    soundEngine.unlock();
+    const res = claimAllDailyStreakRewards(dailyStreakStore);
+    if (res.creditsAwarded <= 0) return;
+    setDailyStreakStore(saveDailyStreakToStorage(res.nextStore));
+    engineRef.current?.awardSalvageCredits(res.creditsAwarded);
+  }, [dailyStreakStore]);
+
+  const handleEquipBadgeSkin = useCallback((skinId: string) => {
+    soundEngine.unlock();
+    soundEngine.playUiClick();
+    setDailyStreakStore((prev: any) => {
+      const res = equipPilotBadgeSkin(prev, skinId);
+      if (!res.equipped) return prev;
+      return saveDailyStreakToStorage(res.nextStore);
+    });
+  }, []);
 
   const handleEquipPilotBadge = useCallback(
     (badgeId: string) => {
@@ -650,6 +743,7 @@ export default function App() {
   const handleOpenFxPanel = useCallback(() => {
     setShowLeaderboard(false);
     setShowUpgradeBay(false);
+    setShowDailyStreak(false);
     setShowCodex(false);
     setShowAchievements(false);
     setShowFxPanel(true);
@@ -681,6 +775,7 @@ export default function App() {
   const handleOpenUpgradeBay = useCallback(() => {
     setShowLeaderboard(false);
     setShowFxPanel(false);
+    setShowDailyStreak(false);
     setShowCodex(false);
     setShowAchievements(false);
     setShowUpgradeBay(true);
@@ -882,8 +977,12 @@ export default function App() {
           onOpenDailyDive={handleOpenDailyDive}
           dailySeed={dailySeed}
           dailyMissionsSummary={dailyMissionsSummary}
+          dailyStreakSummary={dailyStreakSummary}
           onClaimDailyMission={handleClaimDailyMission}
           onClaimAllDailyMissions={handleClaimAllDailyMissions}
+          onOpenDailyStreak={handleOpenDailyStreak}
+          onClaimDailyLogin={handleClaimDailyLogin}
+          onClaimStreakMilestone={handleClaimStreakMilestone}
           onStartLevel={handleStartLevel}
         />
       )}
@@ -1012,10 +1111,23 @@ export default function App() {
         pilotName={hud.pilotName}
         salvagedCredits={hud.salvagedCredits}
         summary={achievementsSummary}
+        equippedSkin={dailyStreakSummary.equippedSkin}
         onClaimReward={handleClaimAchievementReward}
         onClaimAllRewards={handleClaimAllAchievementRewards}
         onEquipBadge={handleEquipPilotBadge}
         onClose={handleCloseAchievements}
+      />
+
+      <DailyStreakModal
+        isOpen={showDailyStreak && !showSandbox}
+        salvagedCredits={hud.salvagedCredits}
+        equippedBadge={achievementsSummary.equippedBadge}
+        streakSummary={dailyStreakSummary}
+        onClaimDailyLogin={handleClaimDailyLogin}
+        onClaimMilestone={handleClaimStreakMilestone}
+        onClaimAllStreakRewards={handleClaimAllStreakRewards}
+        onEquipSkin={handleEquipBadgeSkin}
+        onClose={handleCloseDailyStreak}
       />
 
       {showUpgradeBay && !showSandbox && (

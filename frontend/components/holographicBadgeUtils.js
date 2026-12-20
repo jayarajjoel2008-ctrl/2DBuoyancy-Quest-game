@@ -72,6 +72,88 @@ export const TIER_PALETTE = {
         equippedSurface: 'bg-[#0A2529]',
     },
 };
+
+export const SKIN_PALETTE_OVERRIDES = {
+    'skin-chronometer': {
+        stroke: '#FFD166',
+        fill: '#3A280A',
+        text: 'text-[#FFE59B]',
+        border: 'border-[#FFD166]/65',
+        surface: 'bg-[#1D180E]',
+        glow: 'rgba(255, 209, 102, 0.65)',
+        glowSecondary: 'rgba(56, 189, 248, 0.42)',
+        particleColors: ['#FFD166', '#67E8F9', '#F4A261'],
+        foilStops: [
+            'rgba(255, 209, 102, 0.52)',
+            'rgba(56, 189, 248, 0.38)',
+            'rgba(244, 162, 97, 0.38)',
+            'rgba(255, 240, 184, 0.48)',
+        ],
+        equippedBorder: 'border-[#FFD166]/90',
+        equippedSurface: 'bg-[#1C180F]',
+    },
+    'skin-biolum': {
+        stroke: '#2EE6A6',
+        fill: '#0A3B3D',
+        text: 'text-[#7DFAD0]',
+        border: 'border-[#2EE6A6]/65',
+        surface: 'bg-[#082226]',
+        glow: 'rgba(46, 230, 166, 0.68)',
+        glowSecondary: 'rgba(103, 232, 249, 0.46)',
+        particleColors: ['#2EE6A6', '#67E8F9', '#A7F3D0'],
+        foilStops: [
+            'rgba(46, 230, 166, 0.52)',
+            'rgba(103, 232, 249, 0.46)',
+            'rgba(52, 211, 153, 0.36)',
+            'rgba(167, 243, 208, 0.48)',
+        ],
+        equippedBorder: 'border-[#2EE6A6]/90',
+        equippedSurface: 'bg-[#082428]',
+    },
+    'skin-crimson': {
+        stroke: '#FF5C8A',
+        fill: '#4A1226',
+        text: 'text-[#FFA6BF]',
+        border: 'border-[#FF5C8A]/65',
+        surface: 'bg-[#220E19]',
+        glow: 'rgba(255, 92, 138, 0.68)',
+        glowSecondary: 'rgba(255, 209, 102, 0.44)',
+        particleColors: ['#FF5C8A', '#FFD166', '#C084FC'],
+        foilStops: [
+            'rgba(255, 92, 138, 0.52)',
+            'rgba(255, 209, 102, 0.42)',
+            'rgba(192, 132, 252, 0.36)',
+            'rgba(255, 166, 191, 0.48)',
+        ],
+        equippedBorder: 'border-[#FF5C8A]/90',
+        equippedSurface: 'bg-[#240F1C]',
+    },
+    'skin-prismatic': {
+        stroke: '#67E8F9',
+        fill: '#1B284D',
+        text: 'text-[#B8F5FF]',
+        border: 'border-[#67E8F9]/75',
+        surface: 'bg-[#0F1A33]',
+        glow: 'rgba(103, 232, 249, 0.72)',
+        glowSecondary: 'rgba(244, 114, 182, 0.48)',
+        particleColors: ['#67E8F9', '#F472B6', '#FFD166'],
+        foilStops: [
+            'rgba(103, 232, 249, 0.54)',
+            'rgba(244, 114, 182, 0.46)',
+            'rgba(255, 209, 102, 0.44)',
+            'rgba(46, 230, 166, 0.48)',
+        ],
+        equippedBorder: 'border-[#67E8F9]/95',
+        equippedSurface: 'bg-[#101C36]',
+    },
+};
+
+export function resolveBadgePalette(tier, skinId) {
+    if (skinId && SKIN_PALETTE_OVERRIDES[skinId]) {
+        return SKIN_PALETTE_OVERRIDES[skinId];
+    }
+    return TIER_PALETTE[tier] ?? TIER_PALETTE.bronze;
+}
 /** Computes 3D tilt and holographic foil coordinates from normalized [0..1] pointer offsets. */
 export function computeHolographicTilt(relX, relY, maxTiltDeg = 9) {
     const x = Math.min(1, Math.max(0, relX));

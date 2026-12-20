@@ -9,7 +9,7 @@ import {
   PilotBadgeDefinition,
   TROPHY_TIER_LABELS,
 } from '../game/achievements';
-import { TIER_PALETTE } from './holographicBadgeUtils';
+import { resolveBadgePalette, TIER_PALETTE } from './holographicBadgeUtils';
 import {
   EquippedBadgeFxOverlay,
   getTierGlowVars,
@@ -24,6 +24,7 @@ interface AchievementsModalProps {
   pilotName: string;
   salvagedCredits: number;
   summary: EvaluatedAchievementsSummary;
+  equippedSkin?: { id: string; name: string; rarity: string };
   onClaimReward: (achievementId: string) => void;
   onClaimAllRewards: () => void;
   onEquipBadge: (badgeId: string) => void;
@@ -123,6 +124,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
   pilotName,
   salvagedCredits,
   summary,
+  equippedSkin,
   onClaimReward,
   onClaimAllRewards,
   onEquipBadge,
@@ -155,7 +157,8 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
   if (!isOpen) return null;
 
   const unlockedBadgeSet = new Set(summary.unlockedBadgeIds);
-  const equippedTierPal = TIER_PALETTE[summary.equippedBadge.tier];
+  const activeSkinId = equippedSkin?.id;
+  const equippedTierPal = resolveBadgePalette(summary.equippedBadge.tier, activeSkinId);
 
   return (
     <div
@@ -224,15 +227,20 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
             ref={headerCrestTilt.ref}
             data-testid="active-pilot-crest"
             data-tilting={headerCrestTilt.isTilting ? 'true' : undefined}
-            style={getTierGlowVars(summary.equippedBadge.tier)}
+            style={getTierGlowVars(summary.equippedBadge.tier, activeSkinId)}
             {...headerCrestTilt.pointerHandlers}
             className={`badge-holo-card relative overflow-hidden flex items-center gap-3 min-w-0 rounded-lg border ${equippedTierPal.equippedBorder} ${equippedTierPal.equippedSurface} px-3.5 py-2`}
           >
-            <EquippedBadgeFxOverlay tier={summary.equippedBadge.tier} density="compact" />
+            <EquippedBadgeFxOverlay
+              tier={summary.equippedBadge.tier}
+              density="compact"
+              skinId={activeSkinId}
+            />
             <div className="badge-holo-content relative z-10 flex items-center gap-3 min-w-0">
               <PilotBadgeEmblem
                 insignia={summary.equippedBadge.insignia}
                 tier={summary.equippedBadge.tier}
+                skinId={activeSkinId}
                 size={40}
                 equipped
               />
@@ -240,7 +248,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
                 <div className="text-xs text-[#85A9BE]">
                   Active Pilot Crest · <span className="text-[#E6F1F5] font-semibold">{pilotName}</span>
                 </div>
-                <div className="flex items-center gap-2 mt-0.5">
+                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                   <span
                     className="font-display text-sm font-bold text-[#F4F9FC] truncate"
                     data-testid="equipped-badge-name"
@@ -249,6 +257,9 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
                   </span>
                   <span className={`text-xs font-mono font-semibold ${equippedTierPal.text}`}>
                     · {TROPHY_TIER_LABELS[summary.equippedBadge.tier]} Tier
+                    {equippedSkin && equippedSkin.id !== 'skin-standard'
+                      ? ` · ${equippedSkin.name}`
+                      : ''}
                   </span>
                 </div>
               </div>

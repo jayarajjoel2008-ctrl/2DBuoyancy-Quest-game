@@ -3,11 +3,11 @@ import type { PilotInsigniaKind, TrophyTier } from '../game/achievements';
 import {
   BADGE_PARTICLE_PRESETS,
   computeHolographicTilt,
-  TIER_PALETTE,
+  resolveBadgePalette,
 } from './holographicBadgeUtils';
 
-export function getTierGlowVars(tier: TrophyTier): React.CSSProperties {
-  const pal = TIER_PALETTE[tier];
+export function getTierGlowVars(tier: TrophyTier, skinId?: string): React.CSSProperties {
+  const pal = resolveBadgePalette(tier, skinId);
   return {
     '--badge-glow': pal.glow,
     '--badge-glow-secondary': pal.glowSecondary,
@@ -81,11 +81,13 @@ export function useHolographicTilt<T extends HTMLElement>({
 export function EquippedBadgeFxOverlay({
   tier,
   density = 'compact',
+  skinId,
 }: {
   tier: TrophyTier;
   density?: 'compact' | 'card';
+  skinId?: string;
 }) {
-  const pal = TIER_PALETTE[tier];
+  const pal = resolveBadgePalette(tier, skinId);
   const particles = BADGE_PARTICLE_PRESETS[density];
   const [c0, c1, c2, c3] = pal.foilStops;
 
@@ -174,21 +176,29 @@ export function PilotBadgeEmblem({
   locked = false,
   size = 44,
   equipped = false,
+  skinId,
 }: {
   insignia: PilotInsigniaKind;
   tier: TrophyTier;
   locked?: boolean;
   size?: number;
   equipped?: boolean;
+  skinId?: string;
 }) {
   const uid = useId().replace(/:/g, '');
   const clipId = `badge-shield-clip-${uid}`;
   const foilGradId = `badge-foil-grad-${uid}`;
 
-  const pal = TIER_PALETTE[tier];
+  const pal = resolveBadgePalette(tier, skinId);
   const stroke = locked ? '#536D7D' : pal.stroke;
   const fill = locked ? '#0B1A24' : pal.fill;
-  const accent = locked ? '#3F5666' : tier === 'abyssal' ? '#67E8F9' : '#FFF4D2';
+  const accent = locked
+    ? '#3F5666'
+    : skinId && skinId !== 'skin-standard'
+      ? pal.particleColors[1]
+      : tier === 'abyssal'
+        ? '#67E8F9'
+        : '#FFF4D2';
   const showFx = equipped && !locked;
 
   return (

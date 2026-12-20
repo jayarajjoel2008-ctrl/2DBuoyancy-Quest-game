@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BADGE_PARTICLE_PRESETS, computeHolographicTilt, TIER_PALETTE, } from './holographicBadgeUtils.js';
+import {
+    BADGE_PARTICLE_PRESETS,
+    computeHolographicTilt,
+    resolveBadgePalette,
+    SKIN_PALETTE_OVERRIDES,
+    TIER_PALETTE,
+} from './holographicBadgeUtils.js';
 test('computeHolographicTilt centers at zero tilt when pointer is in the middle', () => {
     const center = computeHolographicTilt(0.5, 0.5, 10);
     assert.equal(center.rotateXDeg, 0);
@@ -40,4 +46,15 @@ test('BADGE_PARTICLE_PRESETS provides staggered particles for compact and card d
         assert.ok(preset.durationSec > 0);
         assert.ok(preset.colorIndex >= 0 && preset.colorIndex <= 2);
     }
+});
+
+test('resolveBadgePalette applies rare pilot badge skin overrides and falls back to tier palette', () => {
+    for (const skinId of Object.keys(SKIN_PALETTE_OVERRIDES)) {
+        const pal = resolveBadgePalette('bronze', skinId);
+        assert.equal(pal.stroke, SKIN_PALETTE_OVERRIDES[skinId].stroke);
+        assert.equal(pal.foilStops.length, 4);
+        assert.equal(pal.particleColors.length, 3);
+    }
+    const standard = resolveBadgePalette('gold', 'skin-standard');
+    assert.equal(standard.stroke, TIER_PALETTE.gold.stroke);
 });

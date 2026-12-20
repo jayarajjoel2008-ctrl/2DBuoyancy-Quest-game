@@ -1,9 +1,15 @@
 import { useMemo, useState } from 'react';
+import { Flame } from 'lucide-react';
 import { PilotBadgeDefinition } from '../game/achievements';
 import {
   createInitialDailyMissionsStore,
   evaluateDailyMissions,
 } from '../game/dailyMissions';
+import {
+  createInitialDailyStreakStore,
+  evaluateDailyStreak,
+  recordDailyLogin,
+} from '../game/dailyStreak';
 import { LEVELS } from '../game/levels';
 import { formatClearTime } from '../game/storage';
 import { LevelRecord } from '../game/types';
@@ -11,7 +17,8 @@ import {
   DailyMissionLogPanel,
   DailyMissionsSummaryView,
 } from './DailyMissionLogPanel';
-import { TIER_PALETTE } from './holographicBadgeUtils';
+import type { DailyStreakSummaryView } from './DailyStreakModal';
+import { resolveBadgePalette } from './holographicBadgeUtils';
 import {
   EquippedBadgeFxOverlay,
   getTierGlowVars,
@@ -42,8 +49,12 @@ interface TitleOverlayProps {
   onOpenDailyDive: () => void;
   dailySeed: string;
   dailyMissionsSummary?: DailyMissionsSummaryView;
+  dailyStreakSummary?: DailyStreakSummaryView;
   onClaimDailyMission?: (missionId: string) => void;
   onClaimAllDailyMissions?: () => void;
+  onOpenDailyStreak?: () => void;
+  onClaimDailyLogin?: () => void;
+  onClaimStreakMilestone?: (milestoneId: string) => void;
   onStartLevel: (levelIndex: number) => void;
 }
 
@@ -70,8 +81,12 @@ export function TitleOverlay({
   onOpenDailyDive,
   dailySeed,
   dailyMissionsSummary,
+  dailyStreakSummary,
   onClaimDailyMission,
   onClaimAllDailyMissions,
+  onOpenDailyStreak,
+  onClaimDailyLogin,
+  onClaimStreakMilestone,
   onStartLevel,
 }: TitleOverlayProps) {
   const [selectedLevel, setSelectedLevel] = useState(0);
@@ -79,7 +94,13 @@ export function TitleOverlay({
     () => evaluateDailyMissions(createInitialDailyMissionsStore()),
     []
   );
+  const fallbackDailyStreak = useMemo(
+    () => evaluateDailyStreak(recordDailyLogin(createInitialDailyStreakStore()).nextStore),
+    []
+  );
   const activeDailyMissions = dailyMissionsSummary ?? fallbackDailyMissions;
+  const activeDailyStreak = dailyStreakSummary ?? fallbackDailyStreak;
+  const activeSkinId = activeDailyStreak.equippedSkin?.id;
   const selectedCfg = LEVELS[selectedLevel] ?? LEVELS[0];
   const isSelectedUnlocked = Boolean(
     selectedCfg && (selectedCfg.unlockedByDefault || selectedCfg.index <= highestUnlockedLevel)
@@ -88,7 +109,7 @@ export function TitleOverlay({
   const activeCfg = LEVELS[clampedSelection] ?? LEVELS[0];
   const activeRecord = records[activeCfg.levelNumber];
   const clearedStages = LEVELS.filter((lvl) => (records[lvl.levelNumber]?.clears ?? 0) > 0).length;
-  const equippedTierPalette = TIER_PALETTE[equippedBadge.tier];
+  const equippedTierPalette = resolveBadgePalette(equippedBadge.tier, activeSkinId);
   const titleBadgeTilt = useHolographicTilt<HTMLButtonElement>({
     enabled: true,
     maxTiltDeg: 10,
@@ -96,41 +117,103 @@ export function TitleOverlay({
 
   return (
     <div className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none px-4 py-3 sm:px-8 sm:py-5">
-      {/* Top utility row: Active Pilot Crest on left + Upgrade Bay, Trophies, Encyclopedia, Leaderboard, Settings, Mute on right */}
+      {/* Top utility row: Active Pilot Crest & Daily Streak Tracker on left + Upgrade Bay, Trophies, Encyclopedia, Leaderboard, Settings, Mute on right */}
       <div className="flex justify-between items-center gap-2 flex-wrap">
-        <button
-          ref={titleBadgeTilt.ref}
-          type="button"
-          tabIndex={-1}
-          data-testid="title-pilot-badge-btn"
-          data-tilting={titleBadgeTilt.isTilting ? 'true' : undefined}
-          style={getTierGlowVars(equippedBadge.tier)}
-          {...titleBadgeTilt.pointerHandlers}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onOpenAchievements();
-          }}
-          title="Open Achievements & Pilot Badges"
-          className={`pointer-events-auto badge-holo-card relative overflow-hidden flex items-center gap-2.5 h-10 pl-2 pr-3.5 rounded-md ${equippedTierPalette.equippedSurface} border ${equippedTierPalette.equippedBorder} text-left cursor-pointer whitespace-nowrap`}
-        >
-          <EquippedBadgeFxOverlay tier={equippedBadge.tier} density="compact" />
-          <div className="badge-holo-content relative z-10 flex items-center gap-2.5">
-            <PilotBadgeEmblem
-              insignia={equippedBadge.insignia}
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            ref={titleBadgeTilt.ref}
+            type="button"
+            tabIndex={-1}
+            data-testid="title-pilot-badge-btn"
+            data-tilting={titleBadgeTilt.isTilting ? 'true' : undefined}
+            style={getTierGlowVars(equippedBadge.tier, activeSkinId)}
+            {...titleBadgeTilt.pointerHandlers}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenAchievements();
+            }}
+            title="Open Achievements & Pilot Badges"
+            className={`pointer-events-auto badge-holo-card relative overflow-hidden flex items-center gap-2.5 h-10 pl-2 pr-3.5 rounded-md ${equippedTierPalette.equippedSurface} border ${equippedTierPalette.equippedBorder} text-left cursor-pointer whitespace-nowrap`}
+          >
+            <EquippedBadgeFxOverlay
               tier={equippedBadge.tier}
-              size={28}
-              equipped
+              density="compact"
+              skinId={activeSkinId}
             />
-            <div className="leading-tight">
-              <div className="text-[11px] font-display font-bold text-[#F4F9FC] drop-shadow-sm">
-                {pilotName}
-              </div>
-              <div className={`text-[10px] font-mono-num font-semibold ${equippedTierPalette.text}`}>
-                {equippedBadge.name}
+            <div className="badge-holo-content relative z-10 flex items-center gap-2.5">
+              <PilotBadgeEmblem
+                insignia={equippedBadge.insignia}
+                tier={equippedBadge.tier}
+                skinId={activeSkinId}
+                size={28}
+                equipped
+              />
+              <div className="leading-tight">
+                <div className="text-[11px] font-display font-bold text-[#F4F9FC] drop-shadow-sm">
+                  {pilotName}
+                </div>
+                <div className={`text-[10px] font-mono-num font-semibold ${equippedTierPalette.text}`}>
+                  {equippedBadge.name}
+                  {activeSkinId && activeSkinId !== 'skin-standard'
+                    ? ` · ${activeDailyStreak.equippedSkin.name}`
+                    : ''}
+                </div>
               </div>
             </div>
-          </div>
-        </button>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="title-daily-streak-tracker"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenDailyStreak?.();
+            }}
+            title="Daily Streak Bonus & Rare Pilot Badge Skins"
+            className={`pointer-events-auto flex items-center gap-2 h-10 px-3 rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
+              activeDailyStreak.totalClaimableCredits > 0
+                ? 'bg-[#1F2418]/95 border-[#FFD166]/75 text-[#FFE59B] hover:border-[#FFD166]'
+                : 'bg-[#0C1F2E]/92 border-[#E5A135]/45 text-[#E6F1F5] hover:border-[#FFD166]'
+            }`}
+          >
+            <Flame className="w-4 h-4 text-[#FFD166] shrink-0" aria-hidden="true" />
+            <div className="leading-tight text-left">
+              <div className="flex items-center gap-1.5 font-mono-num text-[11px] font-bold">
+                <span>{activeDailyStreak.loginStreak}d Streak</span>
+                <span className="text-[#7FA2B8]">·</span>
+                <span className="text-[#FF8AA5]">{activeDailyStreak.missionClearStreak}d Clear</span>
+              </div>
+              <div className="flex items-center gap-1 mt-0.5">
+                {[1, 2, 3, 4, 5, 6, 7].map((day) => {
+                  const active = day <= activeDailyStreak.combinedStreak;
+                  const loginOnly = !active && day <= activeDailyStreak.loginStreak;
+                  return (
+                    <span
+                      key={day}
+                      className={`h-1 w-2.5 rounded-full ${
+                        active
+                          ? 'bg-[#2EE6A6]'
+                          : loginOnly
+                            ? 'bg-[#FFD166]/80'
+                            : 'bg-[#1E394B]'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+            {activeDailyStreak.totalClaimableCredits > 0 ? (
+              <span className="ml-0.5 px-1.5 py-0.5 rounded bg-[#E5A135] text-[#07131D] font-mono-num text-[10px] font-extrabold">
+                +{activeDailyStreak.totalClaimableCredits} CR
+              </span>
+            ) : activeDailyStreak.nextMilestone ? (
+              <span className="ml-0.5 font-mono-num text-[10px] text-[#8CEBFF]">
+                {activeDailyStreak.nextMilestone.daysRequired}d Skin
+              </span>
+            ) : null}
+          </button>
+        </div>
 
         <div className="flex justify-end items-center gap-2 flex-wrap">
           <button
@@ -468,12 +551,16 @@ export function TitleOverlay({
           <div className="lg:col-span-4 flex flex-col">
             <DailyMissionLogPanel
               summary={activeDailyMissions}
+              streakSummary={activeDailyStreak}
               highestUnlockedLevel={highestUnlockedLevel}
               selectedLevelIndex={clampedSelection}
               onSelectStage={setSelectedLevel}
               onOpenDailyDive={onOpenDailyDive}
               onClaimMission={(missionId) => onClaimDailyMission?.(missionId)}
               onClaimAllMissions={() => onClaimAllDailyMissions?.()}
+              onClaimDailyLogin={onClaimDailyLogin}
+              onClaimStreakMilestone={onClaimStreakMilestone}
+              onOpenStreakModal={onOpenDailyStreak}
             />
           </div>
         </div>
