@@ -21,10 +21,12 @@ import { MedalEmblem } from './MedalEmblem';
 interface DailyDiveModalProps {
   isOpen: boolean;
   activeSeed: string;
+  advancedModifier?: boolean;
   pilotName: string;
   leaderboardStore: Record<string, DailyLeaderboardEntry[]>;
   lastRecordedEntryId?: string | null;
   onSelectSeed: (seed: string) => void;
+  onToggleAdvancedModifier?: (next: boolean) => void;
   onLaunchDive: (dive: GeneratedDailyDive) => void;
   onImportCommunityRun: (entry: Omit<DailyLeaderboardEntry, 'id' | 'recordedAt'>) => void;
   onSetPilotName: (name: string) => void;
@@ -34,22 +36,33 @@ interface DailyDiveModalProps {
 export function DailyDiveModal({
   isOpen,
   activeSeed,
+  advancedModifier,
   pilotName,
   leaderboardStore,
   lastRecordedEntryId,
   onSelectSeed,
+  onToggleAdvancedModifier,
   onLaunchDive,
   onImportCommunityRun,
   onSetPilotName,
   onClose,
 }: DailyDiveModalProps) {
   const [seedDraft, setSeedDraft] = useState(activeSeed);
+  const [localAdvancedModifier, setLocalAdvancedModifier] = useState(false);
+  const isAdvancedModifier =
+    typeof advancedModifier === 'boolean' ? advancedModifier : localAdvancedModifier;
   const [sortBy, setSortBy] = useState<DailyLeaderboardSort>('score');
   const [showBenchmarks, setShowBenchmarks] = useState(true);
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
   const [tokenInput, setTokenInput] = useState('');
   const [tokenFeedback, setTokenFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [callsignDraft, setCallsignDraft] = useState(pilotName);
+
+  const handleToggleAdvanced = () => {
+    const next = !isAdvancedModifier;
+    setLocalAdvancedModifier(next);
+    onToggleAdvancedModifier?.(next);
+  };
 
   useEffect(() => {
     setSeedDraft(activeSeed);
@@ -61,7 +74,10 @@ export function DailyDiveModal({
   }, [pilotName]);
 
   const recentSeeds = useMemo(() => getRecentDailySeeds(5), []);
-  const dive = useMemo(() => generateDailyDeepDive(activeSeed), [activeSeed]);
+  const dive = useMemo(
+    () => generateDailyDeepDive(activeSeed, new Date(), { advancedModifier: isAdvancedModifier }),
+    [activeSeed, isAdvancedModifier]
+  );
   const { meta, level } = dive;
 
   const rankedEntries = useMemo(
@@ -158,6 +174,14 @@ export function DailyDiveModal({
               >
                 SEED {meta.seed}
               </span>
+              {isAdvancedModifier && (
+                <span
+                  data-testid="daily-surge-header-badge"
+                  className="font-mono-num text-[11px] font-bold px-2 py-0.5 rounded border border-[#EF476F]/75 bg-[#EF476F]/18 text-[#FF9DB4]"
+                >
+                  ROGUE SURGE
+                </span>
+              )}
             </div>
             <p className="text-xs text-[#8DB3C8] mt-0.5">
               Procedural trench hazards generated identically for every diver sharing this seed.
@@ -258,6 +282,59 @@ export function DailyDiveModal({
               </button>
             </form>
 
+            {/* Advanced Modifier Toggle: Rogue Currents & Doubled Pressure Spikes */}
+            <div
+              data-testid="daily-advanced-modifier-card"
+              className={`rounded-md border px-3 py-2.5 transition-colors ${
+                isAdvancedModifier
+                  ? 'border-[#EF476F]/70 bg-[#211321]/90'
+                  : 'border-[#25455A] bg-[#081926]/95'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-display font-bold text-xs sm:text-sm text-[#F4F9FC]">
+                      Advanced Modifier · Rogue Surge
+                    </span>
+                    <span
+                      className={`font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                        isAdvancedModifier
+                          ? 'bg-[#EF476F]/25 text-[#FF9DB4] border border-[#EF476F]/55'
+                          : 'bg-[#0E283B] text-[#8CB3C7] border border-[#24455B]'
+                      }`}
+                    >
+                      {isAdvancedModifier ? 'ACTIVE' : 'STANDARD'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#9BC0D4] mt-0.5 leading-snug">
+                    Enables <span className="text-[#67E8F9] font-semibold">Rogue Currents</span> (+2 shear/vortex streams, 1.32× velocity) and{' '}
+                    <span className="text-[#FF8AA5] font-semibold">Doubled Pressure Spikes</span> (2× spike banks, 1.16 brine density).
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isAdvancedModifier}
+                  aria-label="Toggle advanced modifier for rogue currents and doubled pressure spikes"
+                  data-testid="daily-advanced-modifier-toggle"
+                  onClick={handleToggleAdvanced}
+                  className={`relative shrink-0 inline-flex items-center h-7 w-14 rounded-full border transition-colors cursor-pointer px-1 ${
+                    isAdvancedModifier
+                      ? 'bg-[#EF476F] border-[#FF9DB4]'
+                      : 'bg-[#0D2434] border-[#32576E]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 rounded-full bg-[#F4F9FC] shadow transition-transform ${
+                      isAdvancedModifier ? 'translate-x-7' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
             {/* Procedural Trench Sonar Schematic Preview */}
             <div className="rounded-md border border-[#25475C] bg-[#04111B] p-2.5">
               <div className="flex items-center justify-between text-[11px] font-mono-num mb-1.5">
@@ -304,22 +381,57 @@ export function DailyDiveModal({
                   />
                 ))}
 
-                {/* Hydro-Currents */}
-                {level.currents.map((cur) => (
-                  <rect
-                    key={cur.id}
-                    x={cur.x}
-                    y={cur.y}
-                    width={cur.w}
-                    height={cur.h}
-                    fill={cur.hidden ? '#2EE6A6' : '#38BDF8'}
-                    fillOpacity={cur.hidden ? 0.14 : 0.18}
-                    stroke={cur.hidden ? '#2EE6A6' : '#38BDF8'}
-                    strokeOpacity={0.55}
-                    strokeWidth={3}
-                    strokeDasharray="12 10"
-                  />
-                ))}
+                {/* Hydro-Currents (including Rogue Shear & Whirlpool Vortexes) */}
+                {level.currents.map((cur) =>
+                  cur.whirlpool ? (
+                    <g key={cur.id}>
+                      <circle
+                        cx={cur.x + cur.w * 0.5}
+                        cy={cur.y + cur.h * 0.5}
+                        r={Math.min(cur.w, cur.h) * 0.45}
+                        fill="#FF8C42"
+                        fillOpacity={0.16}
+                        stroke="#FF8C42"
+                        strokeWidth={4}
+                        strokeDasharray="14 8"
+                      />
+                      <circle
+                        cx={cur.x + cur.w * 0.5}
+                        cy={cur.y + cur.h * 0.5}
+                        r={Math.min(cur.w, cur.h) * 0.22}
+                        fill="none"
+                        stroke="#67E8F9"
+                        strokeWidth={3}
+                      />
+                    </g>
+                  ) : (
+                    <rect
+                      key={cur.id}
+                      x={cur.x}
+                      y={cur.y}
+                      width={cur.w}
+                      height={cur.h}
+                      fill={
+                        cur.id.includes('rogue')
+                          ? '#FF8C42'
+                          : cur.hidden
+                            ? '#2EE6A6'
+                            : '#38BDF8'
+                      }
+                      fillOpacity={cur.id.includes('rogue') ? 0.24 : cur.hidden ? 0.14 : 0.18}
+                      stroke={
+                        cur.id.includes('rogue')
+                          ? '#FF8C42'
+                          : cur.hidden
+                            ? '#2EE6A6'
+                            : '#38BDF8'
+                      }
+                      strokeOpacity={cur.id.includes('rogue') ? 0.85 : 0.55}
+                      strokeWidth={cur.id.includes('rogue') ? 4 : 3}
+                      strokeDasharray="12 10"
+                    />
+                  )
+                )}
 
                 {/* Bulkhead Walls */}
                 {level.walls.map((w, i) => (
@@ -372,8 +484,10 @@ export function DailyDiveModal({
                     y={sp.y}
                     width={sp.w}
                     height={sp.h}
-                    fill="#FBBF24"
-                    fillOpacity={0.85}
+                    fill={isAdvancedModifier ? '#FF5C8A' : '#FBBF24'}
+                    fillOpacity={0.92}
+                    stroke={isAdvancedModifier ? '#FBBF24' : undefined}
+                    strokeWidth={isAdvancedModifier ? 2.5 : undefined}
                   />
                 ))}
 
@@ -474,13 +588,39 @@ export function DailyDiveModal({
                 <div className="text-[10px] text-[#7BA2B8]">VENTS</div>
                 <div className="text-sm font-bold text-[#FFA35C]">{meta.hazardSummary.vents}</div>
               </div>
-              <div className="px-2 py-1.5 rounded bg-[#091D2B] border border-[#1E3B4F]">
-                <div className="text-[10px] text-[#7BA2B8]">SPIKES</div>
-                <div className="text-sm font-bold text-[#FBBF24]">{meta.hazardSummary.spikes}</div>
+              <div
+                className={`px-2 py-1.5 rounded border ${
+                  isAdvancedModifier
+                    ? 'bg-[#211220] border-[#EF476F]/60'
+                    : 'bg-[#091D2B] border-[#1E3B4F]'
+                }`}
+              >
+                <div className="text-[10px] text-[#7BA2B8]">
+                  SPIKES{isAdvancedModifier ? ' · 2×' : ''}
+                </div>
+                <div
+                  data-testid="daily-manifest-spikes"
+                  className="text-sm font-bold text-[#FBBF24]"
+                >
+                  {meta.hazardSummary.spikes}
+                </div>
               </div>
-              <div className="px-2 py-1.5 rounded bg-[#091D2B] border border-[#1E3B4F]">
-                <div className="text-[10px] text-[#7BA2B8]">STREAMS</div>
-                <div className="text-sm font-bold text-[#67E8F9]">{meta.hazardSummary.currents}</div>
+              <div
+                className={`px-2 py-1.5 rounded border ${
+                  isAdvancedModifier
+                    ? 'bg-[#112433] border-[#38BDF8]/65'
+                    : 'bg-[#091D2B] border-[#1E3B4F]'
+                }`}
+              >
+                <div className="text-[10px] text-[#7BA2B8]">
+                  STREAMS{isAdvancedModifier ? ' +' : ''}
+                </div>
+                <div
+                  data-testid="daily-manifest-currents"
+                  className="text-sm font-bold text-[#67E8F9]"
+                >
+                  {meta.hazardSummary.currents}
+                </div>
               </div>
               <div className="px-2 py-1.5 rounded bg-[#091D2B] border border-[#1E3B4F]">
                 <div className="text-[10px] text-[#7BA2B8]">PAR TIME</div>
@@ -498,10 +638,20 @@ export function DailyDiveModal({
                 type="button"
                 data-testid="daily-dive-launch-btn"
                 onClick={() => onLaunchDive(dive)}
-                className="flex-1 py-3 px-5 rounded-md font-display font-bold text-base bg-[#E5A135] text-[#07131D] hover:bg-[#FFD166] active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
-                style={{ boxShadow: '0 6px 20px rgba(229, 161, 53, 0.3)' }}
+                className={`flex-1 py-3 px-5 rounded-md font-display font-bold text-base active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap ${
+                  isAdvancedModifier
+                    ? 'bg-[#EF476F] text-[#F4F9FC] hover:bg-[#FF5C8A]'
+                    : 'bg-[#E5A135] text-[#07131D] hover:bg-[#FFD166]'
+                }`}
+                style={{
+                  boxShadow: isAdvancedModifier
+                    ? '0 6px 22px rgba(239, 71, 111, 0.38)'
+                    : '0 6px 20px rgba(229, 161, 53, 0.3)',
+                }}
               >
-                Launch Daily Dive ({meta.seed})
+                {isAdvancedModifier
+                  ? `Launch Surge Dive (${meta.seed})`
+                  : `Launch Daily Dive (${meta.seed})`}
               </button>
               {!meta.isTodayDaily && (
                 <button

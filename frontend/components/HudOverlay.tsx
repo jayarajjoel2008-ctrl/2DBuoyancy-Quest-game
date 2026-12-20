@@ -187,9 +187,12 @@ export function HudOverlay({
             {dailyDiveMeta && (
               <span
                 className="font-mono-num text-[10px] font-bold tracking-wider uppercase whitespace-nowrap"
-                style={{ color: palette.textAccent }}
+                style={{
+                  color: dailyDiveMeta.advancedModifier ? palette.textDanger : palette.textAccent,
+                }}
               >
                 {dailyDiveMeta.title} · {dailyDiveMeta.mutator.shortTag}
+                {dailyDiveMeta.advancedModifier ? ' · ROGUE SURGE' : ''}
               </span>
             )}
             <div className="flex items-center gap-2">
@@ -205,13 +208,21 @@ export function HudOverlay({
                 className="font-mono-num text-[10px] font-bold"
                 style={{
                   color: dailyDiveMeta
-                    ? palette.textAccent
+                    ? dailyDiveMeta.advancedModifier
+                      ? palette.textDanger
+                      : palette.textAccent
                     : isHard
                       ? palette.textDanger
                       : palette.textGood,
                 }}
               >
-                {dailyDiveMeta ? 'DAILY' : isHard ? 'HARD' : 'MOD'}
+                {dailyDiveMeta
+                  ? dailyDiveMeta.advancedModifier
+                    ? 'SURGE'
+                    : 'DAILY'
+                  : isHard
+                    ? 'HARD'
+                    : 'MOD'}
               </span>
             </div>
             <span

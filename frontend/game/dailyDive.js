@@ -149,8 +149,12 @@ function pointClearOfWalls(x, y, walls, pad) {
 /**
  * Generates a complete, deterministic, guaranteed-navigable procedural trench level
  * for the Daily Deep Dives mode from any normalized seed string.
+ * Optional modifiers enable Rogue Currents and Doubled Pressure Spikes.
  */
-export function generateDailyDeepDive(seedInput, referenceDate = new Date()) {
+export function generateDailyDeepDive(seedInput, referenceDate = new Date(), options = {}) {
+    const rogueCurrents = Boolean(options?.rogueCurrents ?? options?.advancedModifier);
+    const doubledSpikes = Boolean(options?.doubledSpikes ?? options?.advancedModifier);
+    const advancedModifier = Boolean(rogueCurrents || doubledSpikes);
     const seed = normalizeDiveSeed(seedInput, referenceDate);
     const todaySeed = getDailyDiveSeedForDate(referenceDate);
     const isTodayDaily = seed === todaySeed;
@@ -526,23 +530,174 @@ export function generateDailyDeepDive(seedInput, referenceDate = new Date()) {
             detail: 'Opens Extraction Gate',
         },
     ];
+    const baseCurrentCount = currents.length;
+    const baseSpikeCount = spikes.length;
+
+    // 10b. Advanced Modifier: Rogue Currents (amplified shear, tidal reversals, & abyssal vortex)
+    if (rogueCurrents) {
+        const modRng = createSeededRng(`BUOYANCY-DAILY-ROGUE-V1::${seed}`);
+        for (const cur of currents) {
+            cur.vx = Math.round(cur.vx * 1.32);
+            cur.vy = Math.round(cur.vy * 1.32);
+            if (!cur.reversePeriod && (cur.id === 'daily-cur-upper' || cur.id === 'daily-cur-deep')) {
+                cur.reversePeriod = Number(rngRange(modRng, 5.4, 6.8).toFixed(2));
+                cur.reversePhase = Number(rngRange(modRng, 0, 3.1).toFixed(2));
+            }
+            if (cur.id === 'daily-cur-draft') {
+                cur.moveAmpX = Math.max(cur.moveAmpX ?? 0, 32);
+                cur.moveSpeed = Math.max(cur.moveSpeed ?? 0, 1.25);
+            }
+        }
+
+        // Rogue cross-shear channel in mid-trench (outside spawn safe zone)
+        const shearX = Math.max(startX + spawnSafeRadius + 24, p1X + p1W + 28);
+        const shearW = Math.max(120, p2X - shearX - 18);
+        currents.push({
+            id: 'daily-cur-rogue-shear',
+            x: shearX,
+            y: Math.round(rngRange(modRng, 270, 330)),
+            w: shearW,
+            h: 88,
+            vx: -Math.round(rngRange(modRng, 138, 178)),
+            vy: Math.round(rngRange(modRng, 34, 68)),
+            reversePeriod: 5.2,
+            reversePhase: Number(rngRange(modRng, 0, 2.5).toFixed(2)),
+            moveAmpY: 22,
+            moveSpeed: 1.05,
+            label: 'ROGUE SHEAR',
+        });
+
+        // Rogue abyssal vortex in east chasm
+        currents.push({
+            id: 'daily-cur-rogue-vortex',
+            x: p2X + p2W + 46,
+            y: gateOpenHigh ? 395 : 225,
+            w: 118,
+            h: 118,
+            vx: 0,
+            vy: 0,
+            whirlpool: true,
+            swirlDirection: modRng() < 0.5 ? 1 : -1,
+            swirlStrength: 215,
+            inwardStrength: 46,
+            label: 'ROGUE VORTEX',
+        });
+    }
+
+    // 10c. Advanced Modifier: Doubled Pressure Spikes (2x spike banks + pressurized brine density)
+    if (doubledSpikes) {
+        const spikeRng = createSeededRng(`BUOYANCY-DAILY-SPIKES-V1::${seed}`);
+        const doubledTarget = Math.max(4, baseSpikeCount * 2);
+        const gateBox = { x: p3X - 42, y: gateY - 28, w: p3W + 84, h: gateH + 56 };
+        const dockSafeBox = { x: dock.x - 58, y: dock.y - 54, w: dock.w + 116, h: dock.h + 108 };
+
+        const spikeCandidates = [
+            // Floor bank between Pillar 1 & Pillar 2
+            {
+                id: 'daily-spike-surge-1',
+                x: Math.round(rngRange(spikeRng, Math.max(startX + spawnSafeRadius + 20, p1X + p1W + 24), p2X - 96)),
+                y: WORLD_HEIGHT - 44,
+                w: 72,
+                h: 20,
+                orientation: 'up',
+            },
+            // Pillar 2 left wall pressure spikes
+            {
+                id: 'daily-spike-surge-2',
+                x: p2X - 18,
+                y: Math.round(rngRange(spikeRng, 128, Math.max(145, p2GapCenter - p2GapHalf - 76))),
+                w: 18,
+                h: 72,
+                orientation: 'left',
+            },
+            // Pillar 3 left wall spikes (away from gate opening)
+            {
+                id: 'daily-spike-surge-3',
+                x: p3X - 18,
+                y: gateOpenHigh ? Math.round(rngRange(spikeRng, 430, 560)) : Math.round(rngRange(spikeRng, 145, 275)),
+                w: 18,
+                h: 76,
+                orientation: 'left',
+            },
+            // Pillar 3 right wall spikes (away from gate opening)
+            {
+                id: 'daily-spike-surge-4',
+                x: p3X + p3W,
+                y: gateOpenHigh ? Math.round(rngRange(spikeRng, 435, 565)) : Math.round(rngRange(spikeRng, 150, 275)),
+                w: 18,
+                h: 72,
+                orientation: 'right',
+            },
+            // East floor spike strip before dock
+            {
+                id: 'daily-spike-surge-5',
+                x: p3X + p3W + 128,
+                y: WORLD_HEIGHT - 44,
+                w: 74,
+                h: 20,
+                orientation: 'up',
+            },
+            // Upper canyon ceiling spikes near Pillar 2
+            {
+                id: 'daily-spike-surge-6',
+                x: p2X - 98,
+                y: 84,
+                w: 72,
+                h: 20,
+                orientation: 'down',
+            },
+            // Mid-canyon floor bank
+            {
+                id: 'daily-spike-surge-7',
+                x: Math.round(rngRange(spikeRng, p2X + p2W + 115, p3X - 92)),
+                y: WORLD_HEIGHT - 44,
+                w: 68,
+                h: 20,
+                orientation: 'up',
+            },
+        ];
+
+        for (const cand of spikeCandidates) {
+            if (spikes.length >= doubledTarget) break;
+            const cx = cand.x + cand.w * 0.5;
+            const cy = cand.y + cand.h * 0.5;
+            if (Math.hypot(cx - startX, cy - startY) < spawnSafeRadius) continue;
+            if (rectsOverlap(cand, gateBox, 12)) continue;
+            if (rectsOverlap(cand, dockSafeBox, 0)) continue;
+            if (switches.some((sw) => rectsOverlap(cand, sw, 48))) continue;
+            if (vents.some((v) => Math.abs(v.x - cx) < 52 && cand.y > WORLD_HEIGHT - 120)) continue;
+            if (spikes.some((existing) => rectsOverlap(cand, existing, 14))) continue;
+
+            const insideSilt = lowVisibilityZones.some(
+                (z) => cx >= z.x && cx <= z.x + z.w && cy >= z.y && cy <= z.y + z.h
+            );
+            spikes.push({
+                ...cand,
+                hidden: insideSilt && mutator.id === 'blackout-trench',
+            });
+        }
+    }
+
+    const waterDensity = doubledSpikes ? 1.16 : 1.02;
     const timeLimit = 95;
     const maxAir = mutator.id === 'maelstrom-shear' ? 145 : 135;
     const parTime = 42;
     const parAir = 72;
     const level = {
-        id: `daily-dive-${seed.toLowerCase()}`,
+        id: `daily-dive-${seed.toLowerCase()}${advancedModifier ? '-surge' : ''}`,
         index: -1,
         levelNumber: 0,
         difficulty: 'hard',
         unlockedByDefault: true,
         isCustom: true,
-        name: `Daily Dive · ${seed}`,
+        name: `Daily Dive · ${seed}${advancedModifier ? ' [SURGE]' : ''}`,
         shortName: title,
-        subtitle: `${title} — ${mutator.name}`,
-        objectiveHint: `${mutator.name}: Trigger Lock A, sweep silt with Sonar [Q], and dock to rank on seed ${seed}.`,
+        subtitle: advancedModifier
+            ? `${title} — ${mutator.name} (Rogue Surge)`
+            : `${title} — ${mutator.name}`,
+        objectiveHint: `${mutator.name}${advancedModifier ? ' [ROGUE CURRENTS + 2× PRESSURE SPIKES]' : ''}: Trigger Lock A, sweep silt with Sonar [Q], and dock to rank on seed ${seed}.`,
         waterSurfaceY,
-        waterDensity: 1.02,
+        waterDensity,
         timeLimit,
         parTime,
         maxHull: 3,
@@ -604,6 +759,12 @@ export function generateDailyDeepDive(seedInput, referenceDate = new Date()) {
         timeLimit,
         maxAir,
         beaconFrequency,
+        advancedModifier,
+        rogueCurrents,
+        doubledSpikes,
+        baseSpikeCount,
+        baseCurrentCount,
+        waterDensity,
     };
     return { meta, level };
 }

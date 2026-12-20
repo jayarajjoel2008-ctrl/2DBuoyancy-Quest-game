@@ -117,3 +117,62 @@ test('Seed-based community leaderboard isolates seeds, ranks runs, and validates
     const tampered = decodeDailyRunToken(token.replace('3420', '9999'), diveA.meta.seed);
     assert.equal(tampered.ok, false, 'Must reject tampered run code checksum');
 });
+
+test('Advanced Modifier toggle deterministically adds rogue currents, doubles pressure spikes, and stays 4s idle-safe', () => {
+    const refDate = new Date(2026, 11, 20);
+    const seeds = [
+        'DD-2026-12-20',
+        'DD-2026-12-19',
+        'ABYSS-1001',
+        'TRENCH-3333',
+        'RIFT-4444',
+        'HADAL-5555',
+        'RAZOR-1337',
+        'BLACKOUT-2026',
+        'SHEAR-7721',
+        'MINES-5150',
+        'THERMAL-4096',
+        'DEEP-0042',
+    ];
+
+    for (const seed of seeds) {
+        const standard = generateDailyDeepDive(seed, refDate, { advancedModifier: false });
+        const surgeA = generateDailyDeepDive(seed, refDate, { advancedModifier: true });
+        const surgeB = generateDailyDeepDive(seed, refDate, { advancedModifier: true });
+
+        assert.deepEqual(surgeA.level, surgeB.level, `Surge mode must be deterministic for ${seed}`);
+        assert.equal(surgeA.meta.advancedModifier, true);
+        assert.equal(surgeA.meta.rogueCurrents, true);
+        assert.equal(surgeA.meta.doubledSpikes, true);
+
+        // Rogue currents must add shear/vortex streams beyond base current count
+        assert.ok(
+            surgeA.level.currents.length >= standard.level.currents.length + 2,
+            `${seed} should inject rogue currents`
+        );
+        assert.ok(
+            surgeA.level.currents.some((c) => c.whirlpool),
+            `${seed} should include a rogue whirlpool vortex`
+        );
+
+        // Doubled pressure spikes must double spike count and raise water density
+        assert.equal(
+            surgeA.level.spikes.length,
+            standard.level.spikes.length * 2,
+            `${seed} should double pressure spikes (${standard.level.spikes.length} -> ${surgeA.level.spikes.length})`
+        );
+        assert.ok(
+            surgeA.level.waterDensity > standard.level.waterDensity,
+            `${seed} should elevate brine pressure density`
+        );
+
+        // Must survive 4 full seconds with zero input without taking hull damage
+        const world = createWorldFromConfig(surgeA.level, -1);
+        const startHull = world.hull;
+        for (let step = 0; step < 240; step++) {
+            stepWorld(world, makeIdleInput(), 1 / 60);
+        }
+        assert.equal(world.hull, startHull, `Surge seed ${seed} must keep launch bay safe during 4s idle`);
+        assert.equal(world.outcome, 'ongoing', `Surge seed ${seed} must remain ongoing after 4s idle`);
+    }
+});

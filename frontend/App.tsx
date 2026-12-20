@@ -223,6 +223,7 @@ export default function App() {
     loadAchievementsFromStorage()
   );
   const [dailySeed, setDailySeed] = useState<string>(() => getDailyDiveSeedForDate());
+  const [dailyAdvancedModifier, setDailyAdvancedModifier] = useState(false);
   const [activeDailyDiveMeta, setActiveDailyDiveMeta] = useState<DailyDiveMeta | null>(null);
   const [dailyLeaderboardStore, setDailyLeaderboardStore] = useState<
     Record<string, DailyLeaderboardEntry[]>
@@ -1089,10 +1090,12 @@ export default function App() {
       <DailyDiveModal
         isOpen={showDailyDive && !showSandbox}
         activeSeed={dailySeed}
+        advancedModifier={dailyAdvancedModifier}
         pilotName={hud.pilotName}
         leaderboardStore={dailyLeaderboardStore}
         lastRecordedEntryId={lastDailyRunResult?.entryId ?? null}
         onSelectSeed={setDailySeed}
+        onToggleAdvancedModifier={setDailyAdvancedModifier}
         onLaunchDive={handleLaunchDailyDive}
         onImportCommunityRun={handleImportCommunityRun}
         onSetPilotName={handleSetPilotName}

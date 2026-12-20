@@ -114,7 +114,7 @@ export function StatusModal({
             </h2>
             <p className="text-sm text-[#95B9CE] mb-6">
               {dailyDiveMeta
-                ? `${dailyDiveMeta.title} · Seed ${dailyDiveMeta.seed} (${dailyDiveMeta.mutator.name})`
+                ? `${dailyDiveMeta.title} · Seed ${dailyDiveMeta.seed} (${dailyDiveMeta.mutator.name}${dailyDiveMeta.advancedModifier ? ' · Rogue Surge' : ''})`
                 : exp
                   ? `${exp.expeditionName} · Stage ${exp.currentStageNumber}/${exp.totalStages}`
                   : `${hud.levelName} · ${hud.difficulty === 'hard' ? 'Hard' : 'Moderate'}`}
@@ -386,6 +386,7 @@ export function StatusModal({
             )}
             <p className="text-sm text-[#A5C8DC] mb-2">
               {hud.levelName} · {hud.difficulty === 'hard' ? 'Hard' : 'Moderate'}
+              {dailyDiveMeta?.advancedModifier ? ' · Rogue Surge (2× Spikes)' : ''}
             </p>
 
             {!hud.isCustomLevel && (hud.isNewBestScore || hud.isNewBestTime) && (
