@@ -1,4 +1,5 @@
 import { soundEngine } from './audio.js';
+import { buildDepthProfileSnapshot } from './depthProfile.js';
 import { advanceExpeditionStage, recordExpeditionStageClear, toExpeditionHudSummary, } from './expedition.js';
 import { loadHudConfigFromStorage } from './hudTheme.js';
 import { LEVELS } from './levels.js';
@@ -1164,6 +1165,7 @@ export class GameEngine {
             pressureAtm: this.latestPressure.pressureAtm,
             pressureIntensity: this.latestPressure.pressureIntensity,
             pressureZone: this.latestPressure.pressureZone,
+            depthProfile: buildDepthProfileSnapshot(w, this.latestPressure),
         });
     }
 }

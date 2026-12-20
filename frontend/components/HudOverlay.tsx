@@ -8,6 +8,7 @@ import {
 import { resolveEmergencyPurgeMode } from '../game/physics';
 import { formatClearTime } from '../game/storage';
 import { EmergencyPurgeMode, HudSnapshot, SonarFrequency } from '../game/types';
+import { DepthProfileGraph } from './DepthProfileGraph';
 import { computeAirMeterState, computeHullMeterState } from './hudStatusMeters';
 
 interface HudOverlayProps {
@@ -772,6 +773,23 @@ export function HudOverlay({
           </div>
         </div>
       </div>
+
+      {/* Right-Margin Dynamic Depth Profile Graph (pressure tiers & real-time trench hazards) */}
+      {hud.depthProfile && (
+        <div className="flex justify-end items-center my-auto">
+          <DepthProfileGraph
+            profile={hud.depthProfile}
+            levelKey={`${hud.levelIndex}:${hud.levelName}`}
+            elapsed={hud.elapsed}
+            depthMeters={hud.depthMeters}
+            pressureAtm={hud.pressureAtm}
+            pressureZone={hud.pressureZone}
+            panelSurface={panelSurface}
+            scanlineCls={scanlineCls}
+            palette={palette}
+          />
+        </div>
+      )}
 
       {/* Bottom Perimeter Strip: Ballast Density Instrument + Sonar Tuner + Purge + Pod Switcher */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-end justify-between gap-2.5">

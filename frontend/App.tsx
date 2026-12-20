@@ -181,6 +181,7 @@ function createInitialSnapshot(): HudSnapshot {
     pressureAtm: 1.0,
     pressureIntensity: 0,
     pressureZone: 'surface',
+    depthProfile: null,
   };
 }
 
