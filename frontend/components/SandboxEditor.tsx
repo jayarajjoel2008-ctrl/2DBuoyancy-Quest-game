@@ -171,6 +171,7 @@ export function SandboxEditor({
   const [saveBanner, setSaveBanner] = useState(false);
   const [cursorWorld, setCursorWorld] = useState<{ x: number; y: number } | null>(null);
   const [draftRect, setDraftRect] = useState<Rect | null>(null);
+  const [showGridOverlays, setShowGridOverlays] = useState(true);
 
   const blueprintRef = useRef(blueprint);
   blueprintRef.current = blueprint;
@@ -180,6 +181,8 @@ export function SandboxEditor({
   draftRectRef.current = draftRect;
   const toolRef = useRef(tool);
   toolRef.current = tool;
+  const showGridOverlaysRef = useRef(showGridOverlays);
+  showGridOverlaysRef.current = showGridOverlays;
 
   const dragStateRef = useRef<
     | null
@@ -318,7 +321,12 @@ export function SandboxEditor({
         selectionRef.current,
         draftRectRef.current,
         activeToolMeta?.color ?? '#FFD166',
-        vpRef.current
+        vpRef.current,
+        animElapsed,
+        {
+          draftTool: toolRef.current,
+          showGridOverlays: showGridOverlaysRef.current,
+        }
       );
       const elapsedMs = performance.now() - t0;
 
@@ -1148,11 +1156,34 @@ export function SandboxEditor({
           </div>
 
           {/* Bottom Editor Status Strip */}
-          <div className="h-7 shrink-0 flex items-center justify-between px-3 bg-[#071622] border-t border-[#1F3748] text-[11px] font-mono-num text-[#95B9CE]">
+          <div className="h-7 shrink-0 flex items-center justify-between gap-2 px-3 bg-[#071622] border-t border-[#1F3748] text-[11px] font-mono-num text-[#95B9CE]">
             <span className="truncate">{activeToolDef.hint}</span>
-            <span className="shrink-0 ml-3 text-[#7EA4BA]">
-              {cursorWorld ? `X:${cursorWorld.x} Y:${cursorWorld.y} · SNAP 20px` : 'SNAP 20px'}
-            </span>
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                data-testid="sandbox-grid-fx-toggle"
+                aria-pressed={showGridOverlays}
+                onClick={() => setShowGridOverlays((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-xs border text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  showGridOverlays
+                    ? 'bg-[#0C2738] border-[#67E8F9]/55 text-[#D8F3FF] hover:border-[#67E8F9]'
+                    : 'bg-[#0A1824] border-[#264154] text-[#7A9BB0] hover:border-[#6EAAC4]'
+                }`}
+                title="Toggle animated water-current flow arrows and pulsing hazard fields on the builder grid"
+              >
+                <span
+                  className={`inline-block w-1.5 h-1.5 rounded-full ${
+                    showGridOverlays ? 'bg-[#EF476F]' : 'bg-[#4E697A]'
+                  }`}
+                />
+                <span className={showGridOverlays ? 'text-[#67E8F9]' : ''}>
+                  → Flow &amp; Hazards {showGridOverlays ? 'ON' : 'OFF'}
+                </span>
+              </button>
+              <span className="text-[#7EA4BA]">
+                {cursorWorld ? `X:${cursorWorld.x} Y:${cursorWorld.y} · SNAP 20px` : 'SNAP 20px'}
+              </span>
+            </div>
           </div>
         </div>
 
