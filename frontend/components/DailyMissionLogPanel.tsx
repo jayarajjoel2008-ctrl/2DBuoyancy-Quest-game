@@ -1,5 +1,10 @@
+import { CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Coins, Compass, Flame, ShieldAlert, Target } from 'lucide-react';
 import { LEVELS } from '../game/levels';
+import {
+  computeMissionFillPercent,
+  createClaimBurstParticles,
+} from './dailyMissionFxUtils';
 
 export interface EvaluatedDailyMissionView {
   id: string;
@@ -44,6 +49,74 @@ interface DailyMissionLogPanelProps {
   onClaimAllMissions: () => void;
 }
 
+interface ActiveBurstState {
+  burstKey: number;
+  rewardCredits: number;
+}
+
+function ClaimCelebrationBurst({
+  missionId,
+  burstKey,
+  rewardCredits,
+}: {
+  missionId: string;
+  burstKey: number;
+  rewardCredits: number;
+}) {
+  const particles = useMemo(() => createClaimBurstParticles(16), []);
+
+  return (
+    <div
+      key={burstKey}
+      data-testid={`daily-mission-celebration-burst-${missionId}`}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 z-20 overflow-visible select-none"
+    >
+      {/* Expanding golden-emerald shockwave ring anchored near the Claim action */}
+      <span
+        className="mission-burst-ring absolute right-8 top-6 h-12 w-12 rounded-full border-2 border-[#FFD166]/85"
+        style={{
+          boxShadow: '0 0 16px rgba(46, 230, 166, 0.55)',
+        }}
+      />
+
+      {/* Radial celebratory particle burst */}
+      <div className="absolute right-8 top-6">
+        {particles.map((p) => (
+          <span
+            key={p.id}
+            className={`mission-burst-particle absolute ${
+              p.shape === 'diamond' ? 'rotate-45' : 'rounded-full'
+            }`}
+            style={
+              {
+                width: `${p.sizePx}px`,
+                height: `${p.sizePx}px`,
+                marginLeft: `${-p.sizePx / 2}px`,
+                marginTop: `${-p.sizePx / 2}px`,
+                backgroundColor: p.color,
+                boxShadow: `0 0 ${p.sizePx * 2.4}px ${p.color}`,
+                '--tx': p.tx,
+                '--ty': p.ty,
+                '--rot': `${p.rotationDeg}deg`,
+                '--b-dur': `${p.durationMs}ms`,
+                '--b-delay': `${p.delayMs}ms`,
+              } as CSSProperties
+            }
+          />
+        ))}
+      </div>
+
+      {/* Floating +CR bonus readout */}
+      <span
+        className="mission-credit-float absolute right-3 top-1 font-mono-num text-xs font-extrabold text-[#FFD166] drop-shadow-[0_2px_6px_rgba(2,10,16,0.95)] whitespace-nowrap"
+      >
+        +{rewardCredits} CR!
+      </span>
+    </div>
+  );
+}
+
 export function DailyMissionLogPanel({
   summary,
   highestUnlockedLevel,
@@ -53,6 +126,73 @@ export function DailyMissionLogPanel({
   onClaimMission,
   onClaimAllMissions,
 }: DailyMissionLogPanelProps) {
+  // Trigger initial 0% -> target% fill sweep on mount so newly earned progress animates smoothly
+  const [fillAnimated, setFillAnimated] = useState(false);
+  const [activeBursts, setActiveBursts] = useState<Record<string, ActiveBurstState>>({});
+  const prevClaimedIdsRef = useRef<Set<string> | null>(null);
+  const burstCounterRef = useRef(0);
+  const burstTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    const rafId = window.requestAnimationFrame(() => {
+      setFillAnimated(true);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const timerId of Object.values(burstTimersRef.current)) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const currentClaimed = new Set(
+      summary.missions.filter((m) => m.isClaimed).map((m) => m.id)
+    );
+
+    if (prevClaimedIdsRef.current === null) {
+      prevClaimedIdsRef.current = currentClaimed;
+      return;
+    }
+
+    const newlyClaimed = summary.missions.filter(
+      (m) => m.isClaimed && !prevClaimedIdsRef.current!.has(m.id)
+    );
+    prevClaimedIdsRef.current = currentClaimed;
+
+    if (newlyClaimed.length === 0) return;
+
+    setActiveBursts((prev) => {
+      const next = { ...prev };
+      for (const mission of newlyClaimed) {
+        burstCounterRef.current += 1;
+        next[mission.id] = {
+          burstKey: burstCounterRef.current,
+          rewardCredits: mission.rewardCredits,
+        };
+      }
+      return next;
+    });
+
+    for (const mission of newlyClaimed) {
+      if (burstTimersRef.current[mission.id]) {
+        window.clearTimeout(burstTimersRef.current[mission.id]);
+      }
+      burstTimersRef.current[mission.id] = window.setTimeout(() => {
+        setActiveBursts((prev) => {
+          if (!prev[mission.id]) return prev;
+          const next = { ...prev };
+          delete next[mission.id];
+          return next;
+        });
+        delete burstTimersRef.current[mission.id];
+      }, 1050);
+    }
+  }, [summary.missions]);
+
   const firstUnlockedHardStage =
     LEVELS.find(
       (lvl) =>
@@ -133,17 +273,23 @@ export function DailyMissionLogPanel({
 
         {/* Daily Bonus Objectives List */}
         <div className="space-y-2" role="list" aria-label="Daily bonus objectives">
-          {summary.missions.map((mission) => {
+          {summary.missions.map((mission, idx) => {
             const unlockedTarget = isStageUnlocked(mission.targetLevelIndex);
             const isSelectedStage =
               mission.targetLevelIndex !== null && selectedLevelIndex === mission.targetLevelIndex;
+            const targetPercent = computeMissionFillPercent(mission.progressRatio);
+            const displayPercent = fillAnimated ? targetPercent : 0;
+            const burst = activeBursts[mission.id];
 
             return (
               <div
                 key={mission.id}
                 role="listitem"
                 data-testid={`daily-mission-item-${mission.id}`}
-                className={`rounded-md border px-3 py-2 transition-colors ${
+                data-celebrating={burst ? 'true' : undefined}
+                className={`relative rounded-md border px-3 py-2 transition-colors ${
+                  burst ? 'mission-card-celebrate ' : ''
+                }${
                   mission.isClaimable
                     ? 'bg-[#192822]/95 border-[#FFD166]/65'
                     : mission.isClaimed
@@ -151,6 +297,14 @@ export function DailyMissionLogPanel({
                       : 'bg-[#0A1C2A]/90 border-[#234054]'
                 }`}
               >
+                {burst && (
+                  <ClaimCelebrationBurst
+                    missionId={mission.id}
+                    burstKey={burst.burstKey}
+                    rewardCredits={burst.rewardCredits}
+                  />
+                )}
+
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -174,7 +328,7 @@ export function DailyMissionLogPanel({
                         type="button"
                         data-testid={`claim-daily-mission-${mission.id}`}
                         onClick={() => onClaimMission(mission.id)}
-                        className="px-2.5 py-1 rounded bg-[#E5A135] text-[#07131D] hover:bg-[#FFD166] font-mono-num text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                        className="px-2.5 py-1 rounded bg-[#E5A135] text-[#07131D] hover:bg-[#FFD166] active:scale-95 font-mono-num text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap"
                       >
                         Claim
                       </button>
@@ -227,14 +381,27 @@ export function DailyMissionLogPanel({
                   {mission.description}
                 </p>
 
-                {/* Progress Bar + Note */}
+                {/* Animated Progress Bar */}
                 <div className="mt-1.5 flex items-center gap-2">
-                  <div className="flex-1 h-1.5 rounded-full bg-[#06121C] overflow-hidden border border-[#1B3344]">
+                  <div
+                    role="progressbar"
+                    aria-label={`${mission.title} progress`}
+                    aria-valuemin={0}
+                    aria-valuemax={mission.target}
+                    aria-valuenow={mission.current}
+                    className="flex-1 h-1.5 rounded-full bg-[#06121C] overflow-hidden border border-[#1B3344]"
+                  >
                     <div
-                      className={`h-full transition-all duration-300 ${
-                        mission.isCompleted ? 'bg-[#2EE6A6]' : 'bg-[#FF8AA5]'
+                      data-testid={`daily-mission-progress-fill-${mission.id}`}
+                      className={`mission-progress-fill h-full rounded-full ${
+                        mission.isCompleted
+                          ? 'mission-progress-complete bg-gradient-to-r from-[#2EE6A6] via-[#67E8F9] to-[#2EE6A6]'
+                          : 'bg-gradient-to-r from-[#EF476F] via-[#FF8AA5] to-[#FFD166]'
                       }`}
-                      style={{ width: `${Math.round(mission.progressRatio * 100)}%` }}
+                      style={{
+                        width: `${displayPercent}%`,
+                        transitionDelay: `${idx * 85}ms`,
+                      }}
                     />
                   </div>
                   <span className="font-mono-num text-[10px] font-bold text-[#B8D7E8] shrink-0">
