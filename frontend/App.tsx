@@ -38,6 +38,14 @@ import {
   saveDailyLeaderboardsToStorage,
 } from './game/dailyLeaderboard';
 import {
+  claimAllDailyMissionRewards,
+  claimDailyMissionReward,
+  evaluateDailyMissions,
+  loadDailyMissionsFromStorage,
+  recordDailyMissionVictory,
+  saveDailyMissionsToStorage,
+} from './game/dailyMissions';
+import {
   CODEX_ENTRIES,
   CodexDiscoveryState,
   CodexDiscoveryTrigger,
@@ -206,8 +214,12 @@ export default function App() {
   const [dailyLeaderboardStore, setDailyLeaderboardStore] = useState<
     Record<string, DailyLeaderboardEntry[]>
   >(() => loadDailyLeaderboardsFromStorage());
+  const [dailyMissionsStore, setDailyMissionsStore] = useState(() =>
+    loadDailyMissionsFromStorage()
+  );
   const [lastDailyRunResult, setLastDailyRunResult] = useState<DailyRunSummary | null>(null);
   const recordedDailyVictoryKeyRef = useRef<string | null>(null);
+  const recordedDailyMissionVictoryKeyRef = useRef<string | null>(null);
   const [hudConfig, setHudConfig] = useState<HudCustomizationConfig>(() =>
     loadHudConfigFromStorage()
   );
@@ -320,6 +332,11 @@ export default function App() {
     [achievementsStore, achievementLiveContext]
   );
 
+  const dailyMissionsSummary = useMemo(
+    () => evaluateDailyMissions(dailyMissionsStore),
+    [dailyMissionsStore]
+  );
+
   useEffect(() => {
     setCodexState((prev) => {
       const synced = syncCodexWithRecords(prev, hud.records);
@@ -383,6 +400,54 @@ export default function App() {
     hud.airConsumed,
     hud.stageMedal,
     hud.pilotName,
+    activeDailyDiveMeta,
+  ]);
+
+  // Record high-difficulty victories (Campaign Hard L4-L10 & Daily Deep Dive) into Daily Mission Log
+  useEffect(() => {
+    if (hud.phase !== 'victory') {
+      if (hud.phase === 'playing') {
+        recordedDailyMissionVictoryKeyRef.current = null;
+      }
+      return;
+    }
+    const isDailyDive = Boolean(activeDailyDiveMeta);
+    if (hud.difficulty !== 'hard' || (hud.isCustomLevel && !isDailyDive)) {
+      return;
+    }
+
+    const missionKey = `${hud.levelNumber}:${isDailyDive ? activeDailyDiveMeta?.seed : 'campaign'}:${Math.round(hud.score)}:${hud.elapsed.toFixed(2)}`;
+    if (recordedDailyMissionVictoryKeyRef.current === missionKey) return;
+    recordedDailyMissionVictoryKeyRef.current = missionKey;
+
+    setDailyMissionsStore((prev: any) => {
+      const { nextStore } = recordDailyMissionVictory(prev, {
+        difficulty: hud.difficulty,
+        levelNumber: hud.levelNumber,
+        isCustomLevel: hud.isCustomLevel,
+        isDailyDive,
+        dailySeed: activeDailyDiveMeta?.seed ?? null,
+        elapsed: hud.elapsed,
+        hull: hud.hull,
+        maxHull: hud.maxHull,
+        buoysCollected: hud.buoysCollected,
+        totalBuoys: hud.totalBuoys,
+        cargoCreditsJettisoned: hud.cargoCreditsJettisoned,
+      });
+      return saveDailyMissionsToStorage(nextStore);
+    });
+  }, [
+    hud.phase,
+    hud.difficulty,
+    hud.isCustomLevel,
+    hud.levelNumber,
+    hud.score,
+    hud.elapsed,
+    hud.hull,
+    hud.maxHull,
+    hud.buoysCollected,
+    hud.totalBuoys,
+    hud.cargoCreditsJettisoned,
     activeDailyDiveMeta,
   ]);
 
@@ -489,6 +554,27 @@ export default function App() {
     setAchievementsStore(saveAchievementsToStorage(res.nextStore));
     engineRef.current?.awardSalvageCredits(res.creditsAwarded);
   }, [achievementsStore, achievementLiveContext]);
+
+  const handleClaimDailyMission = useCallback(
+    (missionId: string) => {
+      soundEngine.unlock();
+      const res = claimDailyMissionReward(dailyMissionsStore, missionId);
+      if (!res.claimed) return;
+      setDailyMissionsStore(saveDailyMissionsToStorage(res.nextStore));
+      if (res.creditsAwarded > 0) {
+        engineRef.current?.awardSalvageCredits(res.creditsAwarded);
+      }
+    },
+    [dailyMissionsStore]
+  );
+
+  const handleClaimAllDailyMissions = useCallback(() => {
+    soundEngine.unlock();
+    const res = claimAllDailyMissionRewards(dailyMissionsStore);
+    if (res.creditsAwarded <= 0) return;
+    setDailyMissionsStore(saveDailyMissionsToStorage(res.nextStore));
+    engineRef.current?.awardSalvageCredits(res.creditsAwarded);
+  }, [dailyMissionsStore]);
 
   const handleEquipPilotBadge = useCallback(
     (badgeId: string) => {
@@ -795,6 +881,9 @@ export default function App() {
           onOpenSandbox={handleOpenSandbox}
           onOpenDailyDive={handleOpenDailyDive}
           dailySeed={dailySeed}
+          dailyMissionsSummary={dailyMissionsSummary}
+          onClaimDailyMission={handleClaimDailyMission}
+          onClaimAllDailyMissions={handleClaimAllDailyMissions}
           onStartLevel={handleStartLevel}
         />
       )}

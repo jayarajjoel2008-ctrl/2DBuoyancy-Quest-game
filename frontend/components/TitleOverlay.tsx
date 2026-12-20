@@ -1,8 +1,16 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { PilotBadgeDefinition } from '../game/achievements';
+import {
+  createInitialDailyMissionsStore,
+  evaluateDailyMissions,
+} from '../game/dailyMissions';
 import { LEVELS } from '../game/levels';
 import { formatClearTime } from '../game/storage';
 import { LevelRecord } from '../game/types';
+import {
+  DailyMissionLogPanel,
+  DailyMissionsSummaryView,
+} from './DailyMissionLogPanel';
 import { TIER_PALETTE } from './holographicBadgeUtils';
 import {
   EquippedBadgeFxOverlay,
@@ -33,6 +41,9 @@ interface TitleOverlayProps {
   onOpenSandbox: () => void;
   onOpenDailyDive: () => void;
   dailySeed: string;
+  dailyMissionsSummary?: DailyMissionsSummaryView;
+  onClaimDailyMission?: (missionId: string) => void;
+  onClaimAllDailyMissions?: () => void;
   onStartLevel: (levelIndex: number) => void;
 }
 
@@ -58,9 +69,17 @@ export function TitleOverlay({
   onOpenSandbox,
   onOpenDailyDive,
   dailySeed,
+  dailyMissionsSummary,
+  onClaimDailyMission,
+  onClaimAllDailyMissions,
   onStartLevel,
 }: TitleOverlayProps) {
   const [selectedLevel, setSelectedLevel] = useState(0);
+  const fallbackDailyMissions = useMemo(
+    () => evaluateDailyMissions(createInitialDailyMissionsStore()),
+    []
+  );
+  const activeDailyMissions = dailyMissionsSummary ?? fallbackDailyMissions;
   const selectedCfg = LEVELS[selectedLevel] ?? LEVELS[0];
   const isSelectedUnlocked = Boolean(
     selectedCfg && (selectedCfg.unlockedByDefault || selectedCfg.index <= highestUnlockedLevel)
@@ -240,15 +259,16 @@ export function TitleOverlay({
         </div>
       </div>
 
-      {/* Main Title Emblem + 10-Stage Selector + Primary CTA */}
-      <div className="flex flex-col items-center text-center w-full max-w-4xl mx-auto my-auto pointer-events-auto">
-        <div
-          className="w-full px-5 py-4 sm:px-7 sm:py-5 rounded-lg border border-[#C99B4E]/40"
-          style={{
-            background: 'rgba(6, 18, 28, 0.88)',
-            boxShadow: '0 22px 60px rgba(2, 8, 14, 0.72), inset 0 1px 0 rgba(255, 224, 150, 0.14)',
-          }}
-        >
+      {/* Main Title Emblem + 10-Stage Selector + Daily Mission Log Panel */}
+      <div className="w-full max-w-[1220px] mx-auto my-auto min-h-0 overflow-y-auto py-1 pointer-events-auto">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch text-center">
+          <div
+            className="lg:col-span-8 flex flex-col justify-between w-full px-5 py-4 sm:px-6 sm:py-5 rounded-lg border border-[#C99B4E]/40"
+            style={{
+              background: 'rgba(6, 18, 28, 0.88)',
+              boxShadow: '0 22px 60px rgba(2, 8, 14, 0.72), inset 0 1px 0 rgba(255, 224, 150, 0.14)',
+            }}
+          >
           {/* Bespoke inline SVG Title Emblem */}
           <div className="flex justify-center mb-1.5">
             <svg
@@ -407,12 +427,12 @@ export function TitleOverlay({
           </div>
 
           {/* Primary Start CTA + Level Creator + Stage Records */}
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-center justify-center gap-2.5">
             <button
               type="button"
               data-start="true"
               onClick={() => onStartLevel(clampedSelection)}
-              className="w-full sm:w-auto px-8 py-3 rounded-md font-display font-bold text-base tracking-wide bg-[#E5A135] text-[#07131D] hover:bg-[#FFD166] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto px-7 py-2.5 rounded-md font-display font-bold text-base tracking-wide bg-[#E5A135] text-[#07131D] hover:bg-[#FFD166] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
               style={{
                 boxShadow: '0 6px 20px rgba(229, 161, 53, 0.32)',
               }}
@@ -424,24 +444,37 @@ export function TitleOverlay({
               data-testid="daily-dive-btn"
               onClick={onOpenDailyDive}
               title={`Daily procedural trench (${dailySeed})`}
-              className="w-full sm:w-auto px-5 py-3 rounded-md font-display font-bold text-sm bg-[#0A2B3F] border border-[#38BDF8]/70 text-[#B8F2FF] hover:bg-[#113C57] hover:border-[#67E8F9] transition-colors cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto px-4 py-2.5 rounded-md font-display font-bold text-sm bg-[#0A2B3F] border border-[#38BDF8]/70 text-[#B8F2FF] hover:bg-[#113C57] hover:border-[#67E8F9] transition-colors cursor-pointer whitespace-nowrap"
             >
               Daily Deep Dive
             </button>
             <button
               type="button"
               onClick={onOpenSandbox}
-              className="w-full sm:w-auto px-5 py-3 rounded-md font-display font-bold text-sm bg-[#0F3132] border border-[#2EE6A6]/60 text-[#8BF7D0] hover:bg-[#164444] hover:border-[#2EE6A6] transition-colors cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto px-4 py-2.5 rounded-md font-display font-bold text-sm bg-[#0F3132] border border-[#2EE6A6]/60 text-[#8BF7D0] hover:bg-[#164444] hover:border-[#2EE6A6] transition-colors cursor-pointer whitespace-nowrap"
             >
               Sandbox & Campaigns
             </button>
             <button
               type="button"
               onClick={() => onOpenLeaderboard(activeCfg.levelNumber)}
-              className="w-full sm:w-auto px-5 py-3 rounded-md font-semibold text-sm bg-[#10293B] border border-[#325368] text-[#D7EBF4] hover:border-[#FFD166] hover:text-[#FFD166] transition-colors cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto px-4 py-2.5 rounded-md font-semibold text-sm bg-[#10293B] border border-[#325368] text-[#D7EBF4] hover:border-[#FFD166] hover:text-[#FFD166] transition-colors cursor-pointer whitespace-nowrap"
             >
               Stage Records
             </button>
+          </div>
+          </div>
+
+          <div className="lg:col-span-4 flex flex-col">
+            <DailyMissionLogPanel
+              summary={activeDailyMissions}
+              highestUnlockedLevel={highestUnlockedLevel}
+              selectedLevelIndex={clampedSelection}
+              onSelectStage={setSelectedLevel}
+              onOpenDailyDive={onOpenDailyDive}
+              onClaimMission={(missionId) => onClaimDailyMission?.(missionId)}
+              onClaimAllMissions={() => onClaimAllDailyMissions?.()}
+            />
           </div>
         </div>
       </div>
